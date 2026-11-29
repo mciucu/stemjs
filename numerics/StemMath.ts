@@ -154,12 +154,14 @@ export function circlesIntersection(circle1: Circle, circle2: Circle): Point[] {
     }];
 }
 
-export function bound(value: number, minValue: number, maxValue: number): number {
-    if (value < minValue) {
-        return minValue;
-    }
+// The value kept between the two bounds; where they cross (less room than what is placed in it), the lower one, as it is
+// held to last. A bound that is NaN holds nothing, and a value that is NaN stays NaN
+export function clamp(value: number, minValue: number, maxValue: number): number {
     if (value > maxValue) {
-        return maxValue;
+        value = maxValue;
+    }
+    if (value < minValue) {
+        value = minValue;
     }
     return value;
 }
