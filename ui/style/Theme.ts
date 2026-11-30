@@ -1,6 +1,6 @@
 import {Dispatchable} from "../../base/Dispatcher";
 import {resolveFuncValue} from "../../base/Utils";
-import {CallThrottler, type WrappedCall} from "../../base/CallModifier";
+import {CallThrottler, type WrappedCall} from "../../base/RateLimiter";
 import {ThemeType, type ThemeValue} from "./ThemeTypes";
 import type {StyleSheet} from "../Style"; // Type-only on purpose: a runtime edge here would close a cycle
 import type {UIElement} from "../UIBase"; // Type-only on purpose: a runtime edge here would close a cycle
