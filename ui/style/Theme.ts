@@ -1,6 +1,6 @@
 import {Dispatchable} from "../../base/Dispatcher";
 import {resolveFuncValue} from "../../base/Utils";
-import {CallThrottler, type WrappedCall} from "../../base/RateLimiter";
+import {RateLimiter} from "../../base/RateLimiter";
 import {ThemeType, type ThemeValue} from "./ThemeTypes";
 import type {StyleSheet} from "../Style"; // Type-only on purpose: a runtime edge here would close a cycle
 import type {UIElement} from "../UIBase"; // Type-only on purpose: a runtime edge here would close a cycle
@@ -61,7 +61,8 @@ export class Theme extends Dispatchable {
     classSet = new Set<StyledElementClass>();
     missingProps = new Set<string>();
     styleSheetInstances = new Map<typeof StyleSheet, StyleSheet>(); // map from StyleSheet class to instance
-    updateThrottled: WrappedCall = (new CallThrottler({throttle: 50})).wrap(() => this.updateStyleSheets()); // TODO @cleanup CallThrottler syntax is really ugly
+    // The style sheets made again at most every 50 ms, however many changes ask for it
+    readonly updateThrottled = new RateLimiter(() => this.updateStyleSheets(), {throttle: 50});
     name: string;
     baseTheme: Theme | null;
     properties: WrittenThemeProps;
@@ -104,7 +105,7 @@ export class Theme extends Dispatchable {
 
         // A theme can be made where there is no window (a test, a process that only reads its props), and has no resize to follow there
         if (typeof window !== "undefined") {
-            window.addEventListener("resize", () => this.updateThrottled());
+            window.addEventListener("resize", () => this.updateThrottled.schedule());
         }
     }
 
@@ -143,7 +144,7 @@ export class Theme extends Dispatchable {
             }
         }
         if (update) {
-            this.updateThrottled();
+            this.updateThrottled.schedule();
         }
     }
 

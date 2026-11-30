@@ -1,5 +1,6 @@
 import {Ajax} from "../../base/Ajax";
 import {type FetchOptions} from "../../base/Fetch";
+import {RateLimiter} from "../../base/RateLimiter";
 import {ActionStatus} from "../Constants";
 import {StateButton} from "./StateButton";
 
@@ -10,7 +11,8 @@ export interface AjaxButtonOptions {
 
 // TODO @types rename to RequestButton, remove Ajax references
 export class AjaxButton extends StateButton<AjaxButtonOptions> {
-    declare stateResetTimeout?: ReturnType<typeof setTimeout>;
+    // Back to its first state a while after the last request ended (resetToDefaultTimeout)
+    private readonly stateReset = new RateLimiter(() => this.setState(ActionStatus.INITIAL));
 
     // Installed on the prototype at the bottom of this file, each forwarding to the handler's own method
     declare fetch: typeof Ajax.fetch;
@@ -35,18 +37,11 @@ export class AjaxButton extends StateButton<AjaxButtonOptions> {
     }
 
     clearResetTimeout() {
-        if (this.stateResetTimeout) {
-            clearTimeout(this.stateResetTimeout);
-            delete this.stateResetTimeout;
-        }
+        this.stateReset.cancel();
     }
 
     scheduleStateReset() {
-        this.clearResetTimeout();
-        this.stateResetTimeout = setTimeout(() => {
-            this.setState(ActionStatus.INITIAL);
-            this.clearResetTimeout();
-        }, this.options.resetToDefaultTimeout);
+        this.stateReset.schedule(this.options.resetToDefaultTimeout ?? 0);
     }
 
     // TODO @types rename to makeRequest

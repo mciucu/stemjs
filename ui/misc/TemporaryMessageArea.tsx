@@ -1,6 +1,6 @@
 import {type ElementOptions, TextUIElement, UI, type PartialOptions} from "../UIBase";
 import {NodeAttributes} from "../NodeAttributes";
-import {type TimeoutHandler} from "../../base/Utils";
+import {RateLimiter} from "../../base/RateLimiter";
 
 export interface TemporaryMessageAreaOptions {
     value?: string;
@@ -9,7 +9,8 @@ export interface TemporaryMessageAreaOptions {
 
 export class TemporaryMessageArea extends UI.Primitive("span") {
     declare options: ElementOptions<TemporaryMessageAreaOptions>;
-    clearValueTimeout?: TimeoutHandler;
+    // The message cleared once it has shown its time
+    private readonly clearing = new RateLimiter(() => this.clear());
     textElement: TextUIElement;
 
     getDefaultOptions() {
@@ -43,15 +44,13 @@ export class TemporaryMessageArea extends UI.Primitive("span") {
         this.clear();
         this.setValue(message);
         if (displayDuration) {
-            this.clearValueTimeout = this.attachTimeout(() => this.clear(), displayDuration);
+            this.addCleanupJob(this.clearing);
+            this.clearing.schedule(displayDuration);
         }
     }
 
     clear(): void {
         this.setValue("");
-        if (this.clearValueTimeout) {
-            clearTimeout(this.clearValueTimeout);
-            this.clearValueTimeout = undefined;
-        }
+        this.clearing.cancel();
     }
 }

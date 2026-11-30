@@ -1,193 +1,115 @@
-import {NOOP_FUNCTION} from "./Utils";
+// A call held to a rate, the logic of CallThrottler with the call given once, as the limiter is made: schedule() asks for it,
+// flush() makes the one waited for at once, cancel() lets it go, cleanup() cancels (so an element's cleanup jobs take it).
+//   - debounce (ms): the call waits for the asks to stop this long, each ask waiting again
+//   - throttle (ms): at least this long between two calls; or RateLimiter.ON_ANIMATION_FRAME, once a frame, before the next draw
+//   - both: a call once the asks pause, and at the latest a throttle after the one before (a live search asking a backend)
+//   - dropThrottled: an ask the throttle would hold back is dropped instead
+// An ask while a call waits doesn't set another timer: it moves when the waiting one is due, which waits on when it comes early.
 
-// What gets wrapped. Callable rather than Function, so the wrapper can call it; the arguments stay open
-// because every path forwards whatever the wrapper was handed
-export type WrappableCall = (...args: any[]) => any;
-
-// What wrap answers with: it forwards whatever it is called with, and carries the handles for
-// cancelling or flushing the call it is holding
-export interface WrappedCall {
-    (...args: any[]): unknown;
-    originalFunc: WrappableCall;
-    cancel: () => void;
-    flush: () => void;
-}
-
-export class CallModifier {
-    wrap(_func: WrappableCall): WrappedCall {
-        throw new Error("Implement wrap method");
-    }
-
-    call(func: WrappableCall): unknown {
-        return this.wrap(func)();
-    }
-
-    toFunction(): (func: WrappableCall) => WrappedCall {
-        return (func: WrappableCall) => this.wrap(func);
-    }
-}
-
-/*
-CallThrottler acts both as a throttler and a debouncer, allowing you to combine both types of functionality.
-Available options:
-    - debounce (ms): delays the function call by x ms, each call extending the delay
-    - throttle (ms): keeps calls from happening with at most x ms between them. If debounce is also set, will make sure to
-    fire a debounced even if over x ms have passed. If equal to CallTimer.ON_ANIMATION_FRAME, means that we want to use
-    requestAnimationFrame instead of setTimeout, to execute before next frame redraw()
-    - dropThrottled (boolean, default false): any throttled function call is not delayed, but dropped
- */
-// What a throttler is constructed with, which is the set of its own fields it copies over
-export interface CallThrottlerOptions {
+export interface RateLimiterOptions {
     debounce?: number;
-    throttle?: number | symbol;
+    throttle?: number | typeof RateLimiter.ON_ANIMATION_FRAME;
     dropThrottled?: boolean;
 }
 
-export class CallThrottler extends CallModifier {
-    static ON_ANIMATION_FRAME = Symbol();
-    static AUTOMATIC = Symbol();
+export class RateLimiter {
+    static readonly ON_ANIMATION_FRAME = Symbol("ON_ANIMATION_FRAME");
 
-    lastCallTime = 0;
-    pendingCall: WrappedCall | null = null;
-    pendingCallArgs: unknown[] = [];
-    pendingCallExpectedTime = 0;
-    numCalls = 0;
-    totalCallDuration = 0;
-    
-    debounce?: number;
-    throttle?: number | symbol;
-    dropThrottled?: boolean;
+    readonly debounce?: number;
+    readonly throttle?: number | typeof RateLimiter.ON_ANIMATION_FRAME;
+    readonly dropThrottled: boolean;
+    private lastCallTime = 0;
+    // What waits: a timer, with when it fires and when the call is due by the asks since, or a frame
+    private timer: ReturnType<typeof setTimeout> | null = null;
+    private timerAt = 0;
+    private due = 0;
+    private frame: number | null = null;
 
-    constructor(options: CallThrottlerOptions = {}) {
-        super();
-        Object.assign(this, options);
+    constructor(private readonly call: () => void, {debounce, throttle, dropThrottled = false}: RateLimiterOptions = {}) {
+        this.debounce = debounce;
+        this.throttle = throttle;
+        this.dropThrottled = dropThrottled;
     }
 
-    isThrottleOnAnimationFrame(): boolean {
-        return this.throttle === this.constructor.ON_ANIMATION_FRAME;
+    // Whether a call is waited for
+    get pending(): boolean {
+        return this.timer !== null || this.frame !== null;
     }
 
-    clearPendingCall(): void {
-        this.pendingCall = null;
-        this.pendingCallArgs = [];
-        this.pendingCallExpectedTime = 0;
+    // Asks for the call; debounce: this ask's own, in the place of the one the limiter was made with
+    schedule(debounce = this.debounce): void {
+        if (this.throttle === RateLimiter.ON_ANIMATION_FRAME) {
+            this.frame ??= requestAnimationFrame(() => {
+                this.frame = null;
+                this.run();
+            });
+            return;
+        }
+        const now = Date.now();
+        const delay = this.delayAt(now, debounce);
+        if (this.dropThrottled) {
+            this.cancel();
+            if (delay === 0) {
+                this.run();
+            }
+            return;
+        }
+        this.due = now + delay;
+        // Allowing a ms of error in the time read
+        if (this.timer !== null && this.timerAt <= this.due + 1) {
+            return;
+        }
+        this.wait(delay);
+    }
+
+    // The call waited for, made now; nothing where none is waited for
+    flush(): void {
+        if (this.pending) {
+            this.cancel();
+            this.run();
+        }
     }
 
     cancel(): void {
-        this.pendingCall && this.pendingCall.cancel();
-        this.clearPendingCall();
+        if (this.timer !== null) {
+            clearTimeout(this.timer);
+            this.timer = null;
+        }
+        if (this.frame !== null) {
+            cancelAnimationFrame(this.frame);
+            this.frame = null;
+        }
     }
 
-    flush(): void {
-        this.pendingCall && this.pendingCall.flush();
-        this.clearPendingCall();
-    }
-
-    // API compatibility with cleanup jobs
     cleanup(): void {
         this.cancel();
     }
 
-    computeExecutionDelay(timeNow: number): number | null {
-        let executionDelay: number | null = null;
-        if (this.throttle != null && typeof this.throttle === 'number') {
-            executionDelay = Math.max(this.lastCallTime + this.throttle - timeNow, 0);
-        }
-        if (this.debounce != null) {
-            executionDelay = Math.min(executionDelay != null ? executionDelay : this.debounce, this.debounce);
-        }
-        return executionDelay;
+    // How long a call asked for now waits: the rest of the throttle since the last call, and at most the debounce
+    private delayAt(now: number, debounce: number | undefined): number {
+        const throttled = typeof this.throttle === "number" ? Math.max(this.lastCallTime + this.throttle - now, 0) : null;
+        return debounce === undefined ? throttled ?? 0 : Math.min(throttled ?? debounce, debounce);
     }
 
-    replacePendingCall(wrappedFunc: WrappedCall, funcCall: () => void, funcCallArgs: unknown[]): void {
-        this.cancel();
-        // Every path below runs funcCall, which forwards these, and cancel() has just emptied them
-        this.pendingCallArgs = funcCallArgs;
-
-        if (this.isThrottleOnAnimationFrame()) {
-            const cancelHandler = requestAnimationFrame(funcCall);
-            wrappedFunc.cancel = () => cancelAnimationFrame(cancelHandler);
-            // Marked pending like the timeout path, so a second call in the same frame updates rather than schedules
-            this.pendingCall = wrappedFunc;
-            return;
+    private wait(delay: number) {
+        if (this.timer !== null) {
+            clearTimeout(this.timer);
         }
-
-        const timeNow = Date.now();
-        const executionDelay = this.computeExecutionDelay(timeNow);
-
-        if (this.dropThrottled) {
-            if (executionDelay === 0) {
-                funcCall();
-            }
-            return;
-        }
-
-        const cancelHandler = setTimeout(funcCall, executionDelay || 0);
-        wrappedFunc.cancel = () => clearTimeout(cancelHandler);
-        this.pendingCall = wrappedFunc;
-        // No delay (neither a throttle nor a debounce) is due now, as null added to a time was
-        this.pendingCallExpectedTime = timeNow + (executionDelay ?? 0);
-    }
-
-    updatePendingCall(args: unknown[]): void {
-        this.pendingCallArgs = args;
-        if (!this.isThrottleOnAnimationFrame()) {
-            const timeNow = Date.now();
-            this.pendingCallExpectedTime = timeNow + (this.computeExecutionDelay(timeNow) ?? 0);
-        }
-    }
-
-    wrap(func: WrappableCall): WrappedCall {
-        const funcCall = () => {
-            const timeNow = Date.now();
-            // The expected time when the function should be executed next might have been changed
-            // Check if that's the case, while allowing a 1ms error for time measurement
-            if (!this.isThrottleOnAnimationFrame() &&
-                timeNow + 1 < this.pendingCallExpectedTime) {
-                this.replacePendingCall(wrappedFunc, funcCall, this.pendingCallArgs);
+        this.timerAt = Date.now() + delay;
+        this.timer = setTimeout(() => {
+            this.timer = null;
+            const now = Date.now();
+            // An ask since moved the call later: it waits on, allowing a ms of error in the time read
+            if (now + 1 < this.due) {
+                this.wait(this.due - now);
             } else {
-                this.lastCallTime = timeNow;
-                // Read before clearing, which empties the arguments this call is here to forward
-                const args = this.pendingCallArgs;
-                this.clearPendingCall();
-                func(...args);
+                this.run();
             }
-        };
+        }, delay);
+    }
 
-        const wrappedFunc = (...args: any[]) => {
-            // Check if it's our function, and update the arguments and next execution time only
-            if (this.pendingCall && func === this.pendingCall.originalFunc) {
-                // We only need to update the arguments, and maybe mark that we want to executed later than scheduled
-                // It's an optimization to not invoke too many setTimeout/clearTimeout pairs
-                return this.updatePendingCall(args);
-            }
-            return this.replacePendingCall(wrappedFunc, funcCall, args);
-        };
-
-        wrappedFunc.originalFunc = func;
-        wrappedFunc.cancel = NOOP_FUNCTION;
-        wrappedFunc.flush = () => {
-            if (wrappedFunc === this.pendingCall) {
-                this.cancel();
-                wrappedFunc();
-            }
-        };
-        return wrappedFunc;
+    private run() {
+        this.lastCallTime = Date.now();
+        this.call();
     }
 }
-
-// export function benchmarkThrottle(options={}) {
-//     const startTime = performance.now();
-//     const calls = options.calls || 100000;
-//
-//     const throttler = new CallThrottler({throttle: options.throttle || 300, debounce: options.debounce || 100});
-//
-//     const func = options.func || NOOP_FUNCTION;
-//
-//     const wrappedFunc = throttler.wrap(func);
-//
-//     for (let i = 0; i < calls; i += 1) {
-//         wrappedFunc();
-//     }
-//     console.warn("Throttle benchmark:", performance.now() - startTime, "for", calls, "calls");
-// }

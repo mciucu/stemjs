@@ -1,13 +1,15 @@
 import {Dispatchable} from "./Dispatcher";
+import {RateLimiter} from "./RateLimiter";
 
 type BatchProcessor<T> = (batch: T[]) => Promise<void>;
 
 export class Batcher<T> extends Dispatchable {
     queue: T[] = [];
-    timeoutHandler?: ReturnType<typeof setTimeout>;
     processBatch: BatchProcessor<T>;
     timeout: number;
     maxBatchSize: number;
+    // The batch handled `timeout` ms after its first value, unless it fills before
+    private readonly waiting = new RateLimiter(() => void this.handleBatch());
 
     constructor(processBatch: BatchProcessor<T>, {timeout = 20, maxBatchSize = 64}: {timeout?: number; maxBatchSize?: number} = {}) {
         super();
@@ -17,8 +19,7 @@ export class Batcher<T> extends Dispatchable {
     }
 
     async handleBatch(): Promise<void> {
-        clearTimeout(this.timeoutHandler);
-        this.timeoutHandler = undefined;
+        this.waiting.cancel();
         const {queue} = this;
         this.queue = [];
         await this.processBatch(queue);
@@ -29,9 +30,8 @@ export class Batcher<T> extends Dispatchable {
         this.queue.push(value);
         if (this.queue.length === this.maxBatchSize) {
             this.handleBatch().then();
-        } else {
-            // Ensure there's a timeout set to handle this batch
-            this.timeoutHandler = this.timeoutHandler || setTimeout(() => this.handleBatch(), this.timeout);
+        } else if (!this.waiting.pending) {
+            this.waiting.schedule(this.timeout);
         }
     }
 }
