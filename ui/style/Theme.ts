@@ -54,6 +54,12 @@ export type ElementClassLike = abstract new (...args: any[]) => UIElement<any, a
 
 // A symbol index signature would say where the sheet is kept, but no class satisfies one as an argument
 type StyledElementClass = ElementClassLike & {theme?: Theme};
+// The same class as register keeps its sheet on it, under each theme's own symbol: a property of the class, so a subclass
+// finds its parent's through the constructors' prototype chain
+type SheetHolder = StyledElementClass & {[sheet: symbol]: typeof StyleSheet | undefined};
+
+// The props as setProperties writes them and getProperty reads them, by a name the caller gives
+type PropertiesByName = Record<string, unknown>;
 
 export class Theme extends Dispatchable {
     static Global = new this(null, "Global");
@@ -117,30 +123,31 @@ export class Theme extends Dispatchable {
     // A constructor type rather than `typeof UIElement`, which no concrete subclass satisfies - Backlog item 12
     register(cls: StyledElementClass, styleSheet: typeof StyleSheet): void {
         cls.theme = this;
-        cls[this.styleSheetSymbol] = styleSheet;
+        (cls as SheetHolder)[this.styleSheetSymbol] = styleSheet;
         this.classSet.add(cls);
     }
 
     // Answers with what register stored, which is the class rather than an instance
     getStyleSheet(cls: StyledElementClass): typeof StyleSheet {
-        return cls[this.styleSheetSymbol] || this.baseTheme?.getStyleSheet(cls);
+        return (cls as SheetHolder)[this.styleSheetSymbol] || this.baseTheme?.getStyleSheet(cls)!;
     }
 
     getProperty(key: string): unknown {
         if (this.properties.hasOwnProperty(key)) {
             // Return nulls as well
-            return this.properties[key];
+            return (this.properties as PropertiesByName)[key];
         }
         return this.baseTheme?.getProperty(key);
     }
 
     setProperties(properties: WrittenThemeProps, update: boolean = true): void {
+        const written = this.properties as PropertiesByName;
         for (const [key, value] of Object.entries(properties)) {
             if (value instanceof ThemeType) {
-                this.properties[key] = value.value;
+                written[key] = value.value;
                 this.propTypes[key] = value;
             } else {
-                this.properties[key] = value;
+                written[key] = value;
             }
         }
         if (update) {

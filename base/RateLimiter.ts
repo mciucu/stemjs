@@ -4,12 +4,16 @@
 //   - throttle (ms): at least this long between two calls; or RateLimiter.ON_ANIMATION_FRAME, once a frame, before the next draw
 //   - both: a call once the asks pause, and at the latest a throttle after the one before (a live search asking a backend)
 //   - dropThrottled: an ask the throttle would hold back is dropped instead
+//   - leading (default true): false, the first ask waits the throttle too, and the asks while it waits join it (a grace, a batch)
+//   - unref: in Node, a call waiting doesn't keep the process alive
 // An ask while a call waits doesn't set another timer: it moves when the waiting one is due, which waits on when it comes early.
 
 export interface RateLimiterOptions {
     debounce?: number;
     throttle?: number | typeof RateLimiter.ON_ANIMATION_FRAME;
     dropThrottled?: boolean;
+    leading?: boolean;
+    unref?: boolean;
 }
 
 export class RateLimiter {
@@ -18,6 +22,8 @@ export class RateLimiter {
     readonly debounce?: number;
     readonly throttle?: number | typeof RateLimiter.ON_ANIMATION_FRAME;
     readonly dropThrottled: boolean;
+    readonly leading: boolean;
+    readonly unref: boolean;
     private lastCallTime = 0;
     // What waits: a timer, with when it fires and when the call is due by the asks since, or a frame
     private timer: ReturnType<typeof setTimeout> | null = null;
@@ -25,10 +31,12 @@ export class RateLimiter {
     private due = 0;
     private frame: number | null = null;
 
-    constructor(private readonly call: () => void, {debounce, throttle, dropThrottled = false}: RateLimiterOptions = {}) {
+    constructor(private readonly call: () => void, {debounce, throttle, dropThrottled = false, leading = true, unref = false}: RateLimiterOptions = {}) {
         this.debounce = debounce;
         this.throttle = throttle;
         this.dropThrottled = dropThrottled;
+        this.leading = leading;
+        this.unref = unref;
     }
 
     // Whether a call is waited for
@@ -43,6 +51,9 @@ export class RateLimiter {
                 this.frame = null;
                 this.run();
             });
+            return;
+        }
+        if (!this.leading && this.timer !== null) {
             return;
         }
         const now = Date.now();
@@ -85,9 +96,11 @@ export class RateLimiter {
         this.cancel();
     }
 
-    // How long a call asked for now waits: the rest of the throttle since the last call, and at most the debounce
+    // How long a call asked for now waits: the rest of the throttle since the last call (all of it, not leading), and at most the
+    // debounce
     private delayAt(now: number, debounce: number | undefined): number {
-        const throttled = typeof this.throttle === "number" ? Math.max(this.lastCallTime + this.throttle - now, 0) : null;
+        const rest = (throttle: number) => (this.leading ? Math.max(this.lastCallTime + throttle - now, 0) : throttle);
+        const throttled = typeof this.throttle === "number" ? rest(this.throttle) : null;
         return debounce === undefined ? throttled ?? 0 : Math.min(throttled ?? debounce, debounce);
     }
 
@@ -106,6 +119,11 @@ export class RateLimiter {
                 this.run();
             }
         }, delay);
+        if (this.unref) {
+            // A browser's timer is a number, with no unref
+            const timer: unknown = this.timer;
+            (timer as {unref?: () => void}).unref?.();
+        }
     }
 
     private run() {
