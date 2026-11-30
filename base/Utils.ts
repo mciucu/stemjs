@@ -609,6 +609,32 @@ export function getOrSet<K, V>(map: {has(key: K): boolean; get(key: K): V | unde
     return value;
 }
 
+// What a map holds of what is asked for a key (a promise), asked by `make` when it holds none: kept for the calls after, and
+// taken out of the map if it fails, so the next call asks again
+export function getOrAsk<K, V>(map: {get(key: K): Promise<V> | undefined; set(key: K, value: Promise<V>): unknown; delete(key: K): unknown}, key: K, make: (key: K) => Promise<NoInfer<V>>): Promise<V> {
+    const known = map.get(key);
+    if (known) {
+        return known;
+    }
+    const asked = make(key);
+    map.set(key, asked);
+    // Only itself: what was asked again since stays
+    asked.catch(() => map.get(key) === asked && map.delete(key));
+    return asked;
+}
+
+// The same, kept only while it is asked: the calls that come meanwhile share one asking, and once it ends, failed or not, the
+// next call asks anew
+export function whileAsked<K, V>(map: {get(key: K): Promise<V> | undefined; set(key: K, value: Promise<V>): unknown; delete(key: K): unknown}, key: K, make: (key: K) => Promise<NoInfer<V>>): Promise<V> {
+    const known = map.get(key);
+    if (known) {
+        return known;
+    }
+    const asked: Promise<V> = make(key).finally(() => map.get(key) === asked && map.delete(key));
+    map.set(key, asked);
+    return asked;
+}
+
 export async function sleep(milliseconds: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, Math.max(milliseconds, 0)));
 }
