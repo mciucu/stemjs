@@ -357,6 +357,35 @@ STEM_PLUGIN_DEBUG=1 node stem-core/ts-plugin/typecheck.js   # report errors in w
 `STEM_PLUGIN_DEBUG` is worth knowing about: a mistake in a generated declaration otherwise shows up as a member
 missing at the *call site*, with the error that would explain it suppressed for being ours.
 
+## TypeScript 7: tsrs and the content mapper
+
+TypeScript 7 loads no language-service plugins. Its content mappers (7.1) can rewrite a file before it is checked, in
+the editor and on the command line, but stock TypeScript 7 lets them take only files of other kinds (`.vue`, `.css`).
+`tsrs-stem` (tsrs, TypeScript 7 in Rust) lets a mapper take `.ts` and `.tsx` too, and adds `valueOfArithmetic`, the
+rule `numericCoercion.js` answered for: an operand whose `valueOf()` returns a number is read as one. `contentMapper.js`
+is this package as a content mapper, giving the compiler the text `transform.js` makes of each file:
+
+```json
+"compilerOptions": {"valueOfArithmetic": true},
+"contentMappers": [{"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "stemjs"}}]
+```
+
+with this folder installed as the package (`"ts-plugin-registered-styles": "file:./stemjs/ts-plugin"`). A mapper hides
+no error, so what the plugin's filters hid the rewrite doesn't cause any more: `RegisteredStyleRules` types the
+`styleSheet` of a class that registers a sheet over its base's, and a rule's renamed field is typed `any` (`annotateRules`).
+
+`tsrs.js` runs the tsrs this Stem is checked with, the repository and tag `tsrs.json` names, from a checkout of it the
+machine names in `STEM_TSRS_REPO` (set in the shell's profile). It builds there, into the checkout's own `target/`, the
+first time a commit is run (a few minutes, with the Rust toolchain the repository names, through `rustup`), and refuses
+a checkout at another commit, saying how to move it; it never moves it itself:
+
+```sh
+node stemjs/ts-plugin/tsrs.js -p tsconfig.tsrs.json --noEmit --pretty false --runExternalCode
+node stemjs/ts-plugin/tsrs.js --skip-stem ...   # leave out what it says of Stem's own sources, as skipStemCheck does
+```
+
+`--runExternalCode` lets the compiler start the mapper, which it otherwise refuses to.
+
 ## Tests
 
 Run them from a project that has TypeScript installed - stem is a submodule and generally has none of its own:
@@ -385,6 +414,7 @@ completions, diagnostics, outline).
 - `typecheck.js` - the command-line counterpart, a CLI over `checker.js`, with `--incremental`, `--watch` and `--warm`.
 - `warmChecker.js` - the checker `--warm` keeps in the background: where it listens, how a run asks it, when it stops.
 - `loadTypeScript.js` - finds the project's TypeScript from wherever we're run.
+- `contentMapper.js` - the transform as a content mapper, for tsrs; `tsrs.js` and `tsrs.json` - the tsrs it runs with.
 - `test/` - see above.
 
 ## A project stricter than Stem

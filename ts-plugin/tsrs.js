@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// Runs the tsrs that Stem is checked with: tsrs (TypeScript 7 in Rust) with what Stem needs added, at the tag tsrs.json
+// names, from a checkout of that repository the machine names in STEM_TSRS_REPO. Nothing is downloaded or kept elsewhere:
+// the binary is the checkout's own build (target/release, which the repository ignores), made there the first time a commit
+// is run, with the Rust toolchain the repository's rust-toolchain.toml names (rustup installs it), which takes some minutes.
+// A checkout at another commit is refused, with how to move it: this never changes it.
+//
+// Usage: node <stem>/ts-plugin/tsrs.js [--skip-stem] <tsrs's own arguments>
+// --skip-stem leaves out of the report what tsrs says of Stem's own sources (they aren't written to a strict project's rules),
+// as the plugin's skipStemCheck does: a run's exit code is then that of what is left.
+
+const {spawnSync} = require("child_process");
+const fs = require("fs");
+const path = require("path");
+
+const {repository, tag} = require("./tsrs.json");
+const STEM_ROOT = path.resolve(__dirname, "..");
+const BINARY = process.platform === "win32" ? "tsrs.exe" : "tsrs";
+
+function git(repo, args) {
+    const result = spawnSync("git", ["-C", repo, ...args], {encoding: "utf8"});
+    if (result.error) {
+        throw new Error(`git couldn't be run: ${result.error.message}`);
+    }
+    return result.status === 0 ? result.stdout.trim() : null;
+}
+
+// The checkout named, at the commit of the pinned tag; else why not, and what to do
+function checkout() {
+    const repo = process.env.STEM_TSRS_REPO;
+    const setUp = `clone it once (git clone ${repository}), check out ${tag}, and name its folder in STEM_TSRS_REPO (in the ` +
+        "shell's profile, so every program started from it has it); building it needs Rust's rustup";
+    if (!repo) {
+        throw new Error(`Stem is checked with tsrs-stem at ${tag}, and STEM_TSRS_REPO doesn't say where its checkout is: ${setUp}.`);
+    }
+    if (!fs.existsSync(path.join(repo, "Cargo.toml"))) {
+        throw new Error(`STEM_TSRS_REPO is ${repo}, which isn't a checkout of tsrs-stem: ${setUp}.`);
+    }
+    const wanted = git(repo, ["rev-parse", "--verify", "--quiet", `${tag}^{commit}`]);
+    if (!wanted) {
+        throw new Error(`The checkout in ${repo} has no tag ${tag}: fetch it (git -C ${repo} fetch origin --tags), then check it out.`);
+    }
+    const head = git(repo, ["rev-parse", "HEAD"]);
+    if (head !== wanted) {
+        throw new Error(`Stem is checked with tsrs-stem at ${tag}, and the checkout in ${repo} is at another commit: ` +
+            `check out ${tag} there (git -C ${repo} checkout ${tag}).`);
+    }
+    return {repo, commit: head};
+}
+
+// The checkout's binary, built from the commit it is at: a stamp beside it says which commit that was
+function binaryOf({repo, commit}) {
+    const binary = path.join(repo, "target", "release", BINARY);
+    const stamp = `${binary}.commit`;
+    const builtFrom = fs.existsSync(stamp) ? fs.readFileSync(stamp, "utf8").trim() : null;
+    if (builtFrom !== commit || !fs.existsSync(binary)) {
+        process.stderr.write(`Building tsrs-stem ${tag} in ${repo}, once for this commit: some minutes\n`);
+        const result = spawnSync("cargo", ["build", "--release", "-p", "tsrs_cli", "--bin", "tsrs"], {cwd: repo, stdio: ["ignore", process.stderr, process.stderr]});
+        if (result.error) {
+            throw new Error(`cargo couldn't be run (${result.error.message}): building tsrs-stem needs Rust's rustup.`);
+        }
+        if (result.status !== 0) {
+            throw new Error(`Building tsrs-stem in ${repo} failed (exit code ${result.status}): what cargo said is above.`);
+        }
+        fs.writeFileSync(stamp, commit + "\n");
+    }
+    return binary;
+}
+
+// What tsrs said, with the diagnostics about Stem's own files taken out: a diagnostic is its first line, `path(line,col):
+// error TSnnnn: ...` (or with no path, about the project as a whole), and the indented lines that follow it
+function withoutStem(output, cwd) {
+    const kept = [];
+    let keeping = true;
+    let errors = 0;
+    let stemErrors = 0;
+    for (const line of output.split("\n")) {
+        const diagnostic = /^(?:(.+?)\(\d+,\d+\): )?(error|warning) TS\d+:/.exec(line);
+        if (diagnostic) {
+            const file = diagnostic[1] && path.resolve(cwd, diagnostic[1]);
+            keeping = !file || !(file === STEM_ROOT || file.startsWith(STEM_ROOT + path.sep));
+            if (diagnostic[2] === "error") {
+                if (keeping) {
+                    errors += 1;
+                } else {
+                    stemErrors += 1;
+                }
+            }
+        } else if (!/^\s/.test(line)) {
+            // A line of its own (tsrs's summary): said again below, for what is left
+            keeping = !/^Found \d+ errors?/.test(line);
+        }
+        if (keeping && line !== "") {
+            kept.push(line);
+        }
+    }
+    return {text: kept.join("\n"), errors, stemErrors};
+}
+
+function main() {
+    const binary = binaryOf(checkout());
+    const args = process.argv.slice(2);
+    const skipStem = args.includes("--skip-stem");
+    const tsrsArgs = args.filter(arg => arg !== "--skip-stem");
+    if (!skipStem) {
+        const result = spawnSync(binary, tsrsArgs, {stdio: "inherit"});
+        process.exitCode = result.status ?? 1;
+        return;
+    }
+    const result = spawnSync(binary, tsrsArgs, {encoding: "utf8", maxBuffer: 1 << 30});
+    process.stderr.write(result.stderr || "");
+    const {text, errors, stemErrors} = withoutStem(result.stdout || "", process.cwd());
+    process.stdout.write(text ? text + "\n" : "");
+    process.stdout.write(`${errors} errors\n`);
+    // A failure that said no error at all (a crash) keeps its own exit code; one that only said errors of Stem's passes
+    const failedSilently = result.status !== 0 && errors === 0 && stemErrors === 0;
+    process.exitCode = errors > 0 ? 1 : failedSilently ? (result.status ?? 1) : 0;
+}
+
+try {
+    main();
+} catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+}
