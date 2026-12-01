@@ -255,8 +255,9 @@ export class TitledSectionDivider extends SectionDivider<TitledSectionDividerOpt
                 children.push(divider);
                 this.dividers.push(divider);
             }
+            // Its one child written as the array the panel holds, as its children are typed
             const wrappedChild = <BarCollapsePanel orientation={this.options.orientation} collapsedSize={this.options.collapsedSize}
-                                                   title={child.options.title || "..."}>{child}</BarCollapsePanel>;
+                                                   title={child.options.title || "..."}>{[child]}</BarCollapsePanel>;
             children.push(wrappedChild);
             this.panels.push(wrappedChild);
         }
