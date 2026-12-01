@@ -1,7 +1,7 @@
 import {StyleElement, KeyframeElement, DynamicStyleElement} from "./StyleElement";
 import {toArray} from "../base/Utils";
 import {type Callback, Dispatchable, type ListenerHandle} from "../base/Dispatcher";
-import {PREFERRED_CLASS_NAME_KEY} from "../decorators/Style";
+import {PREFERRED_CLASS_NAME_KEY, refreshWrittenRules} from "../decorators/Style";
 import {type ElementClassLike, Theme, type ThemeProps} from "./style/Theme";
 import {type PartialOptions, type UIResolvedChild} from "./UIBase";
 
@@ -10,6 +10,10 @@ export interface StyleSheetOptions {
     theme?: Theme;
     name?: string;
     delayedMount?: boolean;
+    // The element made for the sheet ahead of its construction, where getInstance was asked (createLazily)
+    styleElement?: StyleElement;
+    // The sheet an instance only records the rules of, as a theme change works them out again (refreshWrittenRules)
+    captureFor?: StyleSheet;
 }
 
 // The object a @styleRule is declared with
@@ -48,7 +52,17 @@ export type StyleRules<T> = {
     // `container` is on StyleSheet for the elements that read it, and is also the commonest rule name;
     // optional so that an element registering a sheet unrelated to its base's still overrides styleSheet
     container?: StyleRuleValue;
+    // The sheet the rules were made from, which tells a subclass's sheet apart as an override or a replacement
+    readonly [SHEET_OF]?: T;
 };
+
+declare const SHEET_OF: unique symbol;
+
+// The styleSheet of a class that registers Sheet over a base whose own is BaseRules. A sheet that extends the base's
+// overrides it, and is checked as an override, so a rule redeclared with the wrong shape reports; one that doesn't replaces
+// it, which is what registerStyle is for, and the base's member is kept beside its own so the base accepts it
+export type RegisteredStyleRules<Sheet, BaseRules> = StyleRules<Sheet> &
+    (BaseRules extends {readonly [SHEET_OF]?: infer BaseSheet} ? [Sheet] extends [BaseSheet] ? unknown : BaseRules : unknown);
 
 // Class meant to group multiple classes inside a single <style> element, for convenience
 // TODO: pattern should be more robust, to be able to only update classes
@@ -73,6 +87,9 @@ class StyleSheet extends Dispatchable {
             ...options,
         };
         this.elements = new Set();
+        if (this.options.styleElement) {
+            this.styleElement = this.options.styleElement;
+        }
         const {delayedMount} = this.options;
         if (!delayedMount) {
             this.ensureMounted();
@@ -107,6 +124,28 @@ class StyleSheet extends Dispatchable {
     static getInstance<T extends typeof StyleSheet>(this: T | StyleSheet, theme?: Theme): StyleRules<InstanceType<T>>;
     static getInstance<T extends typeof StyleSheet>(this: T, theme = (this.theme || Theme.Global)): StyleRules<InstanceType<T>> {
         return theme.getStyleSheetInstance(this) as StyleRules<InstanceType<T>>;
+    }
+
+    // The theme's instance of the sheet, made when it is first used: rules assigned in the constructors (assignedStyleRule)
+    // are worked out then, with the theme as it is by that time, as a rule kept as an initializer is when first read. Its
+    // element is made now, so the document holds the sheets in the order they were asked for, as when each was made at once
+    static createLazily(this: typeof StyleSheet, theme: Theme): StyleSheet {
+        const name = this.getElementName(theme);
+        const styleElement = StyleElement.create(document.head, {children: [], name});
+        let made: StyleSheet | null = null;
+        const make = (): StyleSheet => made ??= new this({theme, name, styleElement});
+        return new Proxy(Object.create(this.prototype), {
+            get: (_target, key) => Reflect.get(make(), key),
+            set: (_target, key, value) => Reflect.set(make(), key, value),
+            has: (_target, key) => Reflect.has(make(), key),
+            ownKeys: () => Reflect.ownKeys(make()),
+            getOwnPropertyDescriptor: (_target, key) => {
+                const descriptor = Reflect.getOwnPropertyDescriptor(make(), key);
+                return descriptor && {...descriptor, configurable: true};
+            },
+            defineProperty: (_target, key, descriptor) => Reflect.defineProperty(make(), key, descriptor),
+            deleteProperty: (_target, key) => Reflect.deleteProperty(make(), key),
+        });
     }
 
     // Just to have the same pattern as objects or not
@@ -202,6 +241,7 @@ class StyleSheet extends Dispatchable {
             return;
         }
         this.dispatch("beforeUpdate", this);
+        refreshWrittenRules(this);
 
         for (const key of Object.keys(this)) {
             if ((this as any)[key] instanceof DynamicStyleElement) {

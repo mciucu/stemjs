@@ -4,5 +4,11 @@
   "description": "Teaches TypeScript what Stem's decorators do: @registerStyle(X) gives a class a styleSheet of type X, @field(X) gives a property the type X loads",
   "main": "index.js",
   "type": "commonjs",
-  "private": true
+  "private": true,
+  "typescript": {
+    "contentMapper": {
+      "exec": ["node", "contentMapper.js"],
+      "compilerOptions": ["jsxImportSource", "jsxFactory"]
+    }
+  }
 }

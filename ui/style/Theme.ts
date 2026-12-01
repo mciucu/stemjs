@@ -176,7 +176,7 @@ export class Theme extends Dispatchable {
     getStyleSheetInstance<T extends typeof StyleSheet>(Cls: T): InstanceType<T> {
         let instance = this.styleSheetInstances.get(Cls);
         if (!instance) {
-            instance = new Cls({theme: this});
+            instance = Cls.createLazily(this) as InstanceType<T>;
             this.styleSheetInstances.set(Cls, instance);
         }
         return instance as InstanceType<T>;

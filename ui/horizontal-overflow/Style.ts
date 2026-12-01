@@ -64,7 +64,8 @@ export class HorizontalOverflowStyle extends StyleSheet {
 
     @styleRule
     swipeAnimation = {
-        transition: "margin-left " + this.transitionTime + "s ease",
+        // A function, so it reads the time a subclass sets once its constructor has run
+        transition: () => "margin-left " + this.transitionTime + "s ease",
     };
 
     @styleRule

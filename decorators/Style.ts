@@ -57,6 +57,83 @@ function getPreferredClassName(cls: object, key: string | symbol, _descriptor: P
 // TS1271 requires a legacy decorator to answer with void or any, so the return cannot be narrowed
 type FakedDecoratorType = (target: object, key: string | symbol, descriptor?: PropertyDescriptor) => any;
 
+// What each class's constructor assigned to the sheet's rules, by rule, in the order the constructors ran: a base class's
+// first. Every constructor's assignment reaches the most derived class's setter, so the n-th value is the n-th class, from
+// the base, that declares the rule
+const WRITTEN_RULES = Symbol("WrittenStyleRules");
+
+// The classes, from the base, that declare the rule: those whose prototype holds its record
+function declaringPrototypes(sheet: object, recordKey: string): object[] {
+    const prototypes: object[] = [];
+    for (let prototype = Object.getPrototypeOf(sheet); prototype && prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype)) {
+        if (Object.hasOwn(prototype, recordKey)) {
+            prototypes.unshift(prototype);
+        }
+    }
+    return prototypes;
+}
+
+// A rule compiled as TypeScript compiles a legacy decorator (tsc, esbuild, Oxc): the decorator gets no initializer, and the
+// rule's value is assigned in the constructor. The setter records it; the getter makes the rule the first time it is read.
+// A value a base rule reads and a subclass sets is read once every constructor has run only if the rule is a function
+function assignedStyleRule(target: object, key: string | symbol, options: StyleRuleOptions, targetMethodName: string): PropertyDescriptor {
+    const recordKey = options.getKey!(key);
+    const record: {objInitializer: (this: StyleSheet) => StyleRuleObject} = {
+        objInitializer(this: StyleSheet) {
+            const written = (this as any)[WRITTEN_RULES]?.[key] as WrittenStyleRule[] | undefined;
+            const level = declaringPrototypes(this, recordKey).indexOf(target);
+            let style = evaluateStyleRuleObject(this, undefined, written?.[level] as WrittenStyleRule, options);
+            if (style === undefined) {
+                throw new Error(`${target.constructor.name}.${String(key)}: no value was assigned to the style rule`);
+            }
+            if (options.selector) {
+                style["selectorName"] = options.selector;
+            }
+            if (options.inherit) {
+                const parentRecord = Object.getPrototypeOf(target)[recordKey];
+                if (!parentRecord) {
+                    console.error("You're trying to inherit a rule that isn't implemented in the parent: " + String(key));
+                }
+                style = deepCopy({}, parentRecord.objInitializer.call(this), style);
+            }
+            style[PREFERRED_CLASS_NAME_KEY] = getPreferredClassName(target, key, {});
+            return style;
+        },
+    };
+    (target as any)[recordKey] = record;
+    return {
+        configurable: true,
+        enumerable: true,
+        get(this: StyleSheet): unknown {
+            if (this === target) {
+                return undefined;
+            }
+            // A rule read by another rule while a fresh instance captures them (refreshWrittenRules): the sheet's own
+            const captureFor = this.options.captureFor;
+            if (captureFor) {
+                return (captureFor as any)[key];
+            }
+            const made = (this as any)[targetMethodName](record.objInitializer.call(this));
+            Object.defineProperty(this, key, {configurable: true, enumerable: true, writable: true, value: made});
+            return made;
+        },
+        set(this: StyleSheet, value: unknown): void {
+            const written = ((this as any)[WRITTEN_RULES] ??= {}) as Record<string | symbol, unknown[]>;
+            (written[key] ??= []).push(value);
+        },
+    };
+}
+
+// The rules as a theme change makes them again: the constructors run once more on a fresh instance, which only records what
+// they assign, so every rule's value is worked out with the theme as it is now. Nothing to do where rules kept their initializer
+export function refreshWrittenRules(sheet: StyleSheet): void {
+    if (!(sheet as any)[WRITTEN_RULES]) {
+        return;
+    }
+    const fresh = new (sheet.constructor as new (options: object) => StyleSheet)({...sheet.options, delayedMount: true, captureFor: sheet});
+    (sheet as any)[WRITTEN_RULES] = (fresh as any)[WRITTEN_RULES];
+}
+
 // TODO: this function can be made a lot more generic, to wrap plain object initializer with inheritance support
 function styleRuleWithOptions(...optionsArgs: StyleRuleOptions[]): FakedDecoratorType {
     let options: StyleRuleOptions = Object.assign({}, ...optionsArgs);
@@ -66,12 +143,16 @@ function styleRuleWithOptions(...optionsArgs: StyleRuleOptions[]): FakedDecorato
     }
     let targetMethodName = options.targetMethodName || "css";
 
-    function styleRuleDecorator(target: object, key: string | symbol, descriptor: StyleDescriptor): PropertyDescriptor {
-        const {initializer, value} = descriptor;
+    function styleRuleDecorator(target: object, key: string | symbol, descriptor?: StyleDescriptor): PropertyDescriptor {
         // Another decorator's accessor, not the rule as written: said here, where the class is declared, not when first read
-        if (descriptor.get) {
+        if (descriptor?.get) {
             throw new Error(`${target.constructor.name}.${String(key)} is decorated twice: a style rule takes one decorator`);
         }
+        // Compiled the TypeScript way: no initializer to keep, the rule is assigned in the constructor
+        if (!descriptor?.initializer) {
+            return assignedStyleRule(target, key, options, targetMethodName);
+        }
+        const {initializer, value} = descriptor;
 
         descriptor.objInitializer = function (this: StyleSheet) {
             let style = evaluateStyleRuleObject(this, initializer, value, options);

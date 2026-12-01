@@ -224,8 +224,16 @@ function getSpecType(ts, specArg, sourceFile) {
     return null;
 }
 
+// A member by its name however it is written: `constructor`, `"constructor"` or `["constructor"]`
 function declaresMember(members, memberName) {
-    return members.some(member => member.name && member.name.escapedText === memberName);
+    return members.some(member => {
+        const name = member.name;
+        if (!name) {
+            return false;
+        }
+        const written = name.expression || name;
+        return written.escapedText === memberName || written.text === memberName;
+    });
 }
 
 // makeEnum walks the class's own statics and replaces every SCREAMING_CASE one with an instance built from
@@ -574,6 +582,7 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
     const isModule = ts.isExternalModule(sourceFile);
     const tag = fileTag(fileName);
     const impliedFields = [];
+    const ruleAnnotations = [];
     let appended = "";
 
     for (const statement of sourceFile.statements) {
@@ -660,8 +669,22 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
 
         const styleName = getRegisteredStyle(ts, statement, sourceFile);
         if (styleName && !alreadyDeclares(STYLE_MEMBER)) {
-            // StyleRules is what corrects each rule from the object literal it's declared with to the class name it is
-            const styleType = `import("${styleModule}").StyleRules<InstanceType<typeof ${styleName}>>`;
+            // StyleRules is what corrects each rule from the object literal it's declared with to the class name it is;
+            // over a base, RegisteredStyleRules tells a sheet replacing the base's from one overriding it. The base is named
+            // through its value, which a type position can't always name itself (UI.Element); a mixin's call is named by a
+            // constant of the checked text, which nothing ever runs
+            const base = getBaseExpression(statement);
+            let baseValue = null;
+            if (base && (ts.isIdentifier(base) || ts.isPropertyAccessExpression(base))) {
+                baseValue = base.getText(sourceFile);
+            } else if (base && ts.isCallExpression(base)) {
+                baseValue = `$StemBase$${className}`;
+                appended += `const ${baseValue} = ${base.getText(sourceFile)};\n`;
+            }
+            const sheet = `InstanceType<typeof ${styleName}>`;
+            const styleType = baseValue
+                ? `import("${styleModule}").RegisteredStyleRules<${sheet}, InstanceType<typeof ${baseValue}>["${STYLE_MEMBER}"]>`
+                : `import("${styleModule}").StyleRules<${sheet}>`;
             appended += `${prefix}interface ${className}${typeParams} {get ${STYLE_MEMBER}(): ${styleType};}\n`;
         }
 
@@ -671,6 +694,11 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
             rule => !interfaceDeclaresMember(ts, sourceFile, className, rule.name));
         let ruleDeclarations = "";
         for (const rule of styleRules) {
+            // For a checker that maps positions back (a content mapper): the renamed field typed `any`, since the literal it
+            // holds is never what the rule reads as, so a subclass redefining the rule with another shape isn't a mismatch
+            if (options.annotateRules) {
+                ruleAnnotations.push({offset: rule.nameStart + rule.name.length, text: ": any"});
+            }
             const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag);
             ruleDeclarations += "    ";
             impliedFields.push({
@@ -760,6 +788,7 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
         appended = JSX_HELPER + "\n" + appended;
     }
     const insertions = [
+        ...ruleAnnotations,
         ...jsxAssertions,
         ...collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, options, impliedFields, tag),
     ];

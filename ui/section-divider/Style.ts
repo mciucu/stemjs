@@ -52,8 +52,9 @@ export class SectionDividerStyle extends DividerStyle {
     barPadding = 3;
     dividerColor = () => "#DDD";
 
+    // The rules are functions, so they read the sizes a subclass sets once its constructor has run
     @styleRule
-    horizontalDivider = {
+    horizontalDivider = () => ({
         zIndex: "10",
         position: "absolute",
         height: "100%",
@@ -66,10 +67,10 @@ export class SectionDividerStyle extends DividerStyle {
         marginLeft: `${-this.barThickness / 2 - this.barPadding}px`,
         marginRight: `${-this.barThickness / 2}px`,
         display: "inline-block",
-    };
+    });
 
     @styleRule
-    verticalDivider = {
+    verticalDivider = () => ({
         zIndex: "10",
         position: "absolute",
         cursor: "row-resize",
@@ -81,10 +82,10 @@ export class SectionDividerStyle extends DividerStyle {
         borderTop: `${this.barPadding}px solid transparent`,
         marginBottom: `${-this.barThickness / 2  - this.barPadding}px`,
         marginTop: `${-this.barThickness / 2 - this.barPadding}px`,
-    };
+    });
 
     @styleRule
-    horizontalSection = {
+    horizontalSection = () => ({
         position: "relative",
         whiteSpace: "nowrap",
         ">*": {
@@ -105,10 +106,10 @@ export class SectionDividerStyle extends DividerStyle {
         ">:nth-of-type(odd)": {
             display: "inline-block",
         }
-    };
+    });
 
     @styleRule
-    verticalSection = {
+    verticalSection = () => ({
         position: "relative",
         ">*": {
             paddingTop: `${this.barThickness / 2 + this.barPadding}px`,
@@ -123,7 +124,7 @@ export class SectionDividerStyle extends DividerStyle {
         ">:nth-of-type(even)": {
             padding: "0",
         },
-    };
+    });
 }
 
 export class TitledDividerStyle extends SectionDividerStyle {
