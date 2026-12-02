@@ -8,15 +8,15 @@
 //   "contentMappers": [{"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "stemjs"}}]
 
 const path = require("path");
-const loadTypeScript = require("./loadTypeScript");
+const {openStemTs} = require("./stemTsApi");
 const {getAugmentedSource, getStemRoot, UI_MODULE} = require("./transform");
 
 const VERBATIM = 0;
 const ATOM = 1;
 const ALIAS = 2;
 
-// TypeScript itself only parses here: the rewrite reads a file's syntax, never its types
-const ts = loadTypeScript();
+// TypeScript only parses and resolves here, as stem-ts does: the rewrite reads a file's syntax, never its types
+const stemTs = openStemTs();
 // The plugin's settings for each project the compiler opens, by its handle
 const projects = new Map();
 
@@ -34,8 +34,7 @@ const STEM_ROOT_UNRESOLVED = 99001;
 // its config's folder); null where it resolves
 function stemRootProblem(options, compilerOptions, configFileName) {
     const uiModule = getStemRoot(options) + UI_MODULE;
-    const from = path.join(configFileName ? path.dirname(configFileName) : process.cwd(), "index.ts");
-    if (ts.resolveModuleName(uiModule, from, compilerOptions, ts.sys).resolvedModule) {
+    if (stemTs.resolves(uiModule, configFileName ? path.dirname(configFileName) : process.cwd(), compilerOptions)) {
         return null;
     }
     return {
@@ -117,7 +116,7 @@ function transform({projectHandle, fileName, content: written}) {
     // liftNoCheck (a mapper entry's option): every @ts-nocheck lifted, for a preview of what a project would report
     const {text: content, lifted} = options.liftNoCheck ? withNoCheckLifted(written) : {text: written, lifted: []};
     const extension = fileName.endsWith(".tsx") ? ".tsx" : ".ts";
-    const augmented = getAugmentedSource(ts, fileName, content, options) || {text: content, fields: [], classNames: [], shifts: []};
+    const augmented = getAugmentedSource(stemTs, fileName, content, options) || {text: content, fields: [], classNames: [], shifts: []};
     return {text: augmented.text, extension, mappings: mappingsOf(written, augmented, lifted)};
 }
 
@@ -165,4 +164,7 @@ process.stdin.on("data", chunk => {
         handle(JSON.parse(body));
     }
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => {
+    stemTs.close();
+    process.exit(0);
+});

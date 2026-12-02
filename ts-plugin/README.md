@@ -295,8 +295,9 @@ type as `any` without an error.
 3. Check with stem-ts: `stem-ts.js` runs the stem-ts this Stem is checked with, the repository and tag `stem-ts.json`
    names, from a checkout of it the machine names in `STEM_TS_REPO` (set in the shell's profile). It builds there,
    into the checkout's own `target/`, the first time a commit is run (a few minutes, with the Rust toolchain the
-   repository names, through `rustup`), and refuses a checkout at another commit, saying how to move it; it never moves
-   it itself:
+   repository names, through `rustup`), and its JavaScript API with it (`npm/tsrs/dist`, compiled by that binary, with
+   the Node types `npm/package.json` names installed by npm); it refuses a checkout at another commit, saying how to move
+   it, and never moves it itself:
 
 ```sh
 node stem-core/ts-plugin/stem-ts.js -p tsconfig.json --noEmit --pretty false --runExternalCode
@@ -321,8 +322,7 @@ package, so a copy of Stem in the project and one in a submodule both work.
 
 ## Tests
 
-Run them from a project that has TypeScript installed, the rewrite's parser - stem is a submodule and generally has
-none of its own - with this folder installed as the package, and `STEM_TS_REPO` set:
+Run them from a project with this folder installed as the package, and `STEM_TS_REPO` set:
 
 ```sh
 cd web-admin && node ../stem-core/ts-plugin/test/run.js
@@ -333,11 +333,21 @@ placeholder sits reproduces the file exactly, and that every name declared for a
 mapper maps it from), and what the fixture compiles to through stem-ts (its `ts-expect-error` directives are the
 assertions - an implied type that came out `any` leaves them unsatisfied, which is itself an error).
 
+## The parser
+
+The rewrite reads each file through stem-ts's own parser: the fork ships TypeScript 7's JavaScript API, which `stem-ts.js`
+builds in the checkout beside its binary, and the mapper asks a server of that binary (`tsrs --api`) for each file's syntax
+tree, and for how `stemRoot` resolves. So a file parses as the compiler parses it, and that matters most while it is
+typed: the text rarely parses then, and TypeScript's parser reads on past what doesn't, so the file's rules, fields and
+tags keep their types. A parser that gives up at the first syntax error (Oxc's) would drop them at every keystroke that
+leaves the text broken, and the errors of every file that imports it with them.
+
 ## Files
 
 - `transform.js` - decides what to declare and what to rename for a file. The only part with any real logic.
 - `contentMapper.js` - the transform as a content mapper: the protocol, the segments that map the rewritten text
   back, `liftNoCheck`, and the `stemRoot` check.
-- `stem-ts.js` and `stem-ts.json` - the stem-ts it runs with.
-- `loadTypeScript.js` - finds the project's TypeScript, the rewrite's parser, from wherever we're run.
+- `stemTsApi.js` - TypeScript as the rewrite reads it: stem-ts's parser, scanner and module resolution, through its API,
+  and its transpiler, for a project's own scripts that compile or parse TypeScript.
+- `stem-ts.js` and `stem-ts.json` - the stem-ts it runs with, its binary and its API built in its checkout.
 - `test/` - see above.

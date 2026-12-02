@@ -25,7 +25,7 @@ function diagnosticsOf(tsconfig) {
     });
 }
 
-module.exports = (ts, check) => {
+module.exports = (stemTs, check) => {
     const diagnostics = diagnosticsOf("tsconfig.json");
     const isNumeric = diagnostic => diagnostic.file === "numeric.ts";
     // Said of the class and of the interface merged into it, which maps to the class: no @ts-expect-error in the source

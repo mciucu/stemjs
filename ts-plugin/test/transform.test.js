@@ -11,15 +11,15 @@ const OPTIONS = {stemRoot: "@stemjs", jsxFactory: "UI.createElement"};
 const FIELD_VALUE = 'import("@stemjs/state/StoreField").FieldValue';
 const FIELD_RAW_IDS = 'import("@stemjs/state/StoreField").FieldRawIds';
 
-function augment(ts, name) {
+function augment(stemTs, name) {
     const filePath = path.join(FIXTURE, name);
     const text = fs.readFileSync(filePath, "utf8");
-    const result = getAugmentedSource(ts, filePath, text, OPTIONS);
+    const result = getAugmentedSource(stemTs, filePath, text, OPTIONS);
     return {text, result, appended: result.text.slice(result.originalLength)};
 }
 
-module.exports = (ts, check) => {
-    const {text, result, appended} = augment(ts, "stores.ts");
+module.exports = (stemTs, check) => {
+    const {text, result, appended} = augment(stemTs, "stores.ts");
 
     // A file with nothing inserted keeps the original invariant: a position means the same thing to the
     // editor and to us. A JSX assertion breaks it on purpose, and `shifts` is what maps across - asserted
@@ -56,7 +56,7 @@ module.exports = (ts, check) => {
     check("the raw ids are extended through an alias, not an import type",
         /interface ChatMessage extends \$StemRawIds\$ChatMessage \{/.test(appended), true);
 
-    const optional = augment(ts, "optional.ts");
+    const optional = augment(stemTs, "optional.ts");
     check("an optional field keeps its question mark",
         optional.appended.includes(`completedAt?: ${FIELD_VALUE}<typeof Date | null>;`), true);
     check("an optional spec carries the null on to its raw id",
@@ -64,7 +64,7 @@ module.exports = (ts, check) => {
     check("a required field stays required",
         optional.appended.includes(`startedAt: ${FIELD_VALUE}<typeof Date>;`), true);
 
-    const styles = augment(ts, "styles.tsx");
+    const styles = augment(stemTs, "styles.tsx");
     // Where a source position is in the rewritten text: moved on by every insertion before it
     const augmentedAt = (shifts, position) => position + (shifts.filter(shift => shift.offset < position).pop()?.shiftAfter ?? 0);
     // From the last member back, so a longer placeholder put back doesn't move the ones before it
@@ -97,7 +97,7 @@ module.exports = (ts, check) => {
         ["title", "heading", "xs", "s"].every(name => styles.result.fields.some(field => field.name === name)), true);
     check("a short rule is declared like any other", styles.appended.includes(`xs: ${STYLE_OBJECT};`) && styles.appended.includes(`    s: ${STYLE_OBJECT};`), true);
 
-    const nested = augment(ts, "nested.tsx");
+    const nested = augment(stemTs, "nested.tsx");
     const nestedStyle = 'get styleSheet(): import("@stemjs/ui/Style").StyleRules<InstanceType<typeof PopupStyle>>;';
     const nestedInterface = nested.result.text.slice(0, nested.result.originalLength).match(/\} interface Popup \{[^}]*\}/);
     check("a class inside a function gets its interface written next to it", Boolean(nestedInterface), true);
@@ -113,7 +113,7 @@ module.exports = (ts, check) => {
     check("and the declaration it was relocated to is where the field says it is",
         nested.result.text.substr(levelField.appendedStart, "level".length), "level");
 
-    const written = augment(ts, "options.tsx");
+    const written = augment(stemTs, "options.tsx");
     const WRITTEN = 'import("@stemjs/ui/UIBase").WrittenOptions';
     check("a class that respells options gets the tag shape respelled from it",
         written.appended.includes(`interface Sheet {$stemJsxOptions: ${WRITTEN}<NonNullable<Sheet["options"]>>;}`), true);
@@ -127,7 +127,7 @@ module.exports = (ts, check) => {
     // The base classes themselves: UIElement's tag shape is the written twin of its OptionsType default, so
     // ExtraOptions stays bare and a generic tag infers; and the property is named once, globally, from here
     const basePath = path.join(__dirname, "..", "..", "ui", "UIBase.ts");
-    const base = getAugmentedSource(ts, basePath, fs.readFileSync(basePath, "utf8"), OPTIONS);
+    const base = getAugmentedSource(stemTs, basePath, fs.readFileSync(basePath, "utf8"), OPTIONS);
     const baseAppended = base.text.slice(base.originalLength);
     check("UIElement's tag shape is the written twin of its options default",
         baseAppended.includes('interface UIElement<ExtraOptions = {}, NodeType extends (HTMLElement | SVGElement) = HTMLElement, TagType extends string = HTMLTagType, OptionsType extends UIElementOptions<TagType> = UIOptions<NodeType, ExtraOptions, TagType>> {$stemJsxOptions: import("@stemjs/ui/UIBase").WrittenUIOptions<NodeType, ExtraOptions, TagType>;}'), true);
@@ -137,7 +137,7 @@ module.exports = (ts, check) => {
         baseAppended.includes("declare global {namespace JSX {interface ElementAttributesProperty {$stemJsxOptions: {};}}}"), true);
     check("and not from anywhere else", written.appended.includes("ElementAttributesProperty"), false);
 
-    const enums = augment(ts, "enums.ts");
+    const enums = augment(stemTs, "enums.ts");
     let restoredEnums = enums.result.text.slice(0, enums.result.originalLength);
     for (const field of enums.result.fields) {
         restoredEnums = restoredEnums.slice(0, field.sourceStart) + field.name +
@@ -161,7 +161,7 @@ module.exports = (ts, check) => {
     check("a class without @makeEnum gets no namespace",
         enums.appended.includes("namespace Untouched"), false);
 
-    const registry = augment(ts, "registry.ts");
+    const registry = augment(stemTs, "registry.ts");
     // A store registers lowercased and getStore() lowercases what it is called with, so both spellings are keys
     check("a @globalStore class is registered under the name its store was declared with",
         registry.appended.includes("declare global {interface StemStoreRegistry {Planet: Planet; planet: Planet;}}"), true);
@@ -186,13 +186,27 @@ module.exports = (ts, check) => {
         registry.appended.includes('["constructor"]'), false);
 
     check("a file with neither decorator is not touched at all",
-        getAugmentedSource(ts, "/x/plain.ts", "export const value = 1;\n", OPTIONS), null);
+        getAugmentedSource(stemTs, "/x/plain.ts", "export const value = 1;\n", OPTIONS), null);
+
+    // A file being typed rarely parses: TypeScript's parser reads on past what doesn't, so its rules keep their types while
+    // the text around them is half-written, a member access left hanging, a call not closed yet, an import half-typed
+    const sheetStart = "class DashboardTitleStyle extends StyleSheet {";
+    const typing = [
+        text => text.replace(sheetStart, sheetStart + "\n    draft() { return this.; }"),
+        text => text.replace(sheetStart, sheetStart + "\n    draft() { load(1, 2; }"),
+        text => "import {sty\n" + text,
+    ];
+    const rulesWhole = styles.result.fields.map(field => field.name).join(",");
+    check("a file mid-edit keeps every rule's rewrite", typing.map(edit => {
+        const augmented = getAugmentedSource(stemTs, path.join(FIXTURE, "styles.tsx"), edit(styles.text), OPTIONS);
+        return augmented ? augmented.fields.map(field => field.name).join(",") : "none";
+    }).join(" | "), [rulesWhole, rulesWhole, rulesWhole].join(" | "));
 
 
     // A JSX assertion is inserted rather than substituted, so the source half grows and every position after
     // it moves. Removing what we inserted has to give the file back exactly, and the two mappings have to be
     // inverses of each other - that is what lets a diagnostic, a hover or a definition land where it was written.
-    const jsx = augment(ts, "jsx.tsx");
+    const jsx = augment(stemTs, "jsx.tsx");
 
     check("a JSX file records one shift per assertion", jsx.result.shifts.length > 0, true);
 
@@ -211,7 +225,7 @@ module.exports = (ts, check) => {
     const misplaced = [];
     for (const name of fs.readdirSync(FIXTURE).filter(file => /\.tsx?$/.test(file))) {
         const filePath = path.join(FIXTURE, name);
-        const augmented = getAugmentedSource(ts, filePath, fs.readFileSync(filePath, "utf8"), OPTIONS);
+        const augmented = getAugmentedSource(stemTs, filePath, fs.readFileSync(filePath, "utf8"), OPTIONS);
         for (const declared of augmented ? [...augmented.fields, ...augmented.classNames] : []) {
             if (augmented.text.substr(declared.appendedStart, declared.name.length) !== declared.name) {
                 misplaced.push(`${name}: ${declared.name}`);
@@ -223,6 +237,6 @@ module.exports = (ts, check) => {
     // On React's own runtime a tag is an element, not an instance, and a component returning one would be
     // retyped into something React rejects as a component
     const reactPath = path.join(FIXTURE, "jsx.tsx");
-    const onReact = getAugmentedSource(ts, reactPath, fs.readFileSync(reactPath, "utf8"), {stemRoot: "@stemjs"});
+    const onReact = getAugmentedSource(stemTs, reactPath, fs.readFileSync(reactPath, "utf8"), {stemRoot: "@stemjs"});
     check("a project on React's JSX gets no assertions", onReact, null);
 };

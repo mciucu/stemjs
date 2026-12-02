@@ -114,17 +114,14 @@ const getStemRoot = (options) => options.stemRoot || DEFAULT_STEM_ROOT;
 const JSX_OPTIONS_MEMBER = "$stemJsxOptions";
 const OPTIONS_MEMBER = "options";
 
-function getScriptKind(ts, fileName) {
-    if (fileName.endsWith(".tsx")) {
-        return ts.ScriptKind.TSX;
-    }
-    if (fileName.endsWith(".jsx")) {
-        return ts.ScriptKind.JSX;
-    }
-    if (fileName.endsWith(".js")) {
-        return ts.ScriptKind.JS;
-    }
-    return ts.ScriptKind.TS;
+// The decorators a node is written with, which TypeScript keeps among its modifiers
+function getDecorators(ts, node) {
+    return (node.modifiers || []).filter(ts.isDecorator);
+}
+
+// A string as written, in quotes or in backticks with nothing substituted
+function isStringLiteralLike(ts, node) {
+    return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
 }
 
 // Only an entity name can appear after `typeof`, so anything fancier than Foo or Foo.Bar is left alone
@@ -136,13 +133,12 @@ function isEntityName(ts, node) {
 }
 
 function getDecoratorCall(ts, node, decoratorName) {
-    const decorators = ts.canHaveDecorators(node) ? ts.getDecorators(node) : null;
-    for (const decorator of decorators || []) {
+    for (const decorator of getDecorators(ts, node)) {
         const {expression} = decorator;
         if (!ts.isCallExpression(expression) || !ts.isIdentifier(expression.expression)) {
             continue;
         }
-        if (expression.expression.escapedText === decoratorName) {
+        if (expression.expression.text === decoratorName) {
             return expression;
         }
     }
@@ -155,13 +151,12 @@ function hasDecorator(ts, node, decoratorNames) {
     const matchesName = typeof decoratorNames === "function"
         ? decoratorNames
         : (name) => decoratorNames.includes(name);
-    const decorators = ts.canHaveDecorators(node) ? ts.getDecorators(node) : null;
-    for (const decorator of decorators || []) {
+    for (const decorator of getDecorators(ts, node)) {
         let {expression} = decorator;
         if (ts.isCallExpression(expression)) {
             expression = expression.expression;
         }
-        if (ts.isIdentifier(expression) && matchesName(expression.escapedText)) {
+        if (ts.isIdentifier(expression) && matchesName(expression.text)) {
             return true;
         }
     }
@@ -184,9 +179,11 @@ function collectStyleRules(ts, classNode, sourceFile) {
     return rules;
 }
 
-// Every `Theme.register(SomeClass, SomeStyle)` in the file, by the class it names
+// Every `Theme.register(SomeClass, SomeStyle)` in the file, by the class it names; read once a file
+const themeRegistrations = new WeakMap();
+
 function getThemeRegistrations(ts, sourceFile) {
-    if (!sourceFile.stemThemeRegistrations) {
+    if (!themeRegistrations.has(sourceFile)) {
         const registrations = new Map();
         (function walk(node) {
             if (ts.isCallExpression(node) && node.arguments.length >= 2 &&
@@ -196,9 +193,9 @@ function getThemeRegistrations(ts, sourceFile) {
             }
             node.forEachChild(walk);
         })(sourceFile);
-        sourceFile.stemThemeRegistrations = registrations;
+        themeRegistrations.set(sourceFile, registrations);
     }
-    return sourceFile.stemThemeRegistrations;
+    return themeRegistrations.get(sourceFile);
 }
 
 function getRegisteredStyle(ts, classNode, sourceFile) {
@@ -218,7 +215,7 @@ function getSpecType(ts, specArg, sourceFile) {
     if (isEntityName(ts, specArg)) {
         return "typeof " + specArg.getText(sourceFile);
     }
-    if (ts.isStringLiteralLike(specArg)) {
+    if (isStringLiteralLike(ts, specArg)) {
         return JSON.stringify(specArg.text);
     }
     return null;
@@ -232,7 +229,7 @@ function declaresMember(members, memberName) {
             return false;
         }
         const written = name.expression || name;
-        return written.escapedText === memberName || written.text === memberName;
+        return written.text === memberName;
     });
 }
 
@@ -271,7 +268,7 @@ function getStoreName(ts, classNode) {
         return null;
     }
     const nameArg = base.arguments[0];
-    return nameArg && ts.isStringLiteralLike(nameArg) ? nameArg.text : null;
+    return nameArg && isStringLiteralLike(ts, nameArg) ? nameArg.text : null;
 }
 
 // A store object's class is its own store, which is what getStore() returns. @globalStore marks the ones a
@@ -282,7 +279,7 @@ function isStoreClass(ts, classNode) {
         return true;
     }
     const base = getBaseExpression(classNode);
-    return base != null && ts.isIdentifier(base) && base.escapedText === STORE_OBJECT_CLASS;
+    return base != null && ts.isIdentifier(base) && base.text === STORE_OBJECT_CLASS;
 }
 
 // A hand-written namespace is the only other thing that can declare a static, so one means the entries are
@@ -297,7 +294,7 @@ function hasMergedNamespace(ts, sourceFile, className) {
 function interfaceDeclaresMember(ts, sourceFile, className, memberName) {
     return sourceFile.statements.some(
         statement => ts.isInterfaceDeclaration(statement) &&
-            statement.name.escapedText === className &&
+            statement.name.text === className &&
             declaresMember(statement.members, memberName)
     );
 }
@@ -338,12 +335,13 @@ function collectFields(ts, classNode, sourceFile) {
             continue;
         }
         // `foo?` keeps its question mark; the spec carries the null so the raw id turns nullable with it
-        const isOptional = Boolean(member.questionToken);
+        const postfix = member.postfixToken;
+        const isOptional = Boolean(postfix) && postfix.kind === ts.SyntaxKind.QuestionToken;
         fields.push({
             name: member.name.text,
             nameStart: member.name.getStart(sourceFile),
-            // Where a type would be written: after the name, or its question mark
-            typeAt: (member.questionToken || member.name).getEnd(),
+            // Where a type would be written: after the name, or its `?` or `!`
+            typeAt: (postfix || member.name).getEnd(),
             specType: isOptional ? specType + " | null" : specType,
             isOptional,
             isAnnotated: Boolean(member.type),
@@ -413,9 +411,9 @@ function collectJsxAssertions(ts, sourceFile) {
                 insertions.push({offset: node.end, text: ` as ${JSX_HELPER_NAME}<typeof ${tagName.text}>`});
             }
         }
-        ts.forEachChild(node, visit);
+        node.forEachChild(visit);
     };
-    ts.forEachChild(sourceFile, visit);
+    sourceFile.forEachChild(visit);
     return insertions;
 }
 
@@ -466,8 +464,8 @@ function writtenTypeFor(ts, classNode, typeNode, sourceFile, uiModule, held) {
             return `NonNullable<${reference.args[0]}["${JSX_OPTIONS_MEMBER}"]> & ${reference.args[1]}`;
         }
         const param = (classNode.typeParameters || []).find(param => param.name.text === reference.name);
-        if (param && param.default) {
-            return writtenTypeFor(ts, classNode, param.default, sourceFile, uiModule, held);
+        if (param && param.defaultType) {
+            return writtenTypeFor(ts, classNode, param.defaultType, sourceFile, uiModule, held);
         }
     }
     return `import("${uiModule}").WrittenOptions<NonNullable<${held}>>`;
@@ -547,16 +545,17 @@ function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, opt
                 insertions.push({offset: node.end, text: header + members + "}", fields});
             }
         }
-        ts.forEachChild(node, visit);
+        node.forEachChild(visit);
     };
-    ts.forEachChild(sourceFile, visit);
+    sourceFile.forEachChild(visit);
     return insertions;
 }
 
 // Returns {text, originalLength, fields, classNames, shifts} for the augmented file, or null when there's nothing to do.
 // `fields` pairs each renamed member with the declaration that replaced it, and `classNames` each class with the name of an
-// interface merged into it, for the mapper to map between.
-function getAugmentedSource(ts, fileName, text, options = {}) {
+// interface merged into it, for the mapper to map between. `parser` is TypeScript's: `ts`, its AST's guards and helpers, and
+// `parse(fileName, text, read)`, which hands `read` the file's syntax tree and answers what it answers.
+function getAugmentedSource(parser, fileName, text, options = {}) {
     const hasStyleRule = /@\w*(?:styleRule|keyframesRule)/i.test(text);
     const usesThisConstructor = text.includes(THIS_CONSTRUCTOR_STATIC);
     const hasEnum = text.includes("@" + ENUM_DECORATOR);
@@ -567,12 +566,15 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
             !hasStyleRule && !usesThisConstructor && !hasEnum && !hasStore && !hasComponentTag && !hasSubclass) {
         return null;
     }
+    return parser.parse(fileName, text, sourceFile => augmentedFrom(parser.ts, sourceFile, fileName, text, options, hasComponentTag));
+}
 
+// What getAugmentedSource answers, from the file's syntax tree
+function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag) {
     const stemRoot = getStemRoot(options);
     const styleModule = stemRoot + STYLE_MODULE;
     const stateModule = stemRoot + STATE_MODULE;
     const uiModule = stemRoot + UI_MODULE;
-    const sourceFile = ts.createSourceFile(fileName, text, ts.ScriptTarget.ESNext, true, getScriptKind(ts, fileName));
 
     // Only a module can carry a `declare global` block, so a plain script gets no registry entry
     const isModule = ts.isExternalModule(sourceFile);

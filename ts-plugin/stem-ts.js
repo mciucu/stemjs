@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Runs stem-ts, the TypeScript Stem is checked with: tsrs (TypeScript 7 in Rust) with what Stem needs added, at the tag
-// stem-ts.json names, from a checkout of that repository the machine names in STEM_TS_REPO. Nothing is downloaded or kept
-// elsewhere: the binary is the checkout's own build (target/release, which the repository ignores), made there the first time
-// a commit is run, with the Rust toolchain the repository's rust-toolchain.toml names (rustup installs it), which takes some
-// minutes. A checkout at another commit is refused, with how to move it: this never changes it.
+// stem-ts.json names, from a checkout of that repository the machine names in STEM_TS_REPO. Nothing is kept elsewhere: the
+// binary is the checkout's own build (target/release, which the repository ignores), made there the first time a commit is
+// run, with the Rust toolchain the repository's rust-toolchain.toml names (rustup installs it), which takes some minutes; so
+// is its JavaScript API (npm/tsrs/dist), which the content mapper parses with, compiled by that binary, with the one package
+// the compile needs (the Node types npm/package.json names) installed beside it. A checkout at another commit is refused,
+// with how to move it: this never changes it.
 //
 // Usage: node <stem>/ts-plugin/stem-ts.js [--skip-stem] <its own arguments>
 // --skip-stem leaves out of the report what it says of Stem's own sources (they aren't written to a strict project's rules):
@@ -67,6 +69,83 @@ function binaryOf({repo, commit}) {
     return binary;
 }
 
+// Runs a step of a build, its output on stderr (a mapper's stdout is its protocol); what failed says which step
+function buildStep(command, args, cwd, what) {
+    const result = spawnSync(command, args, {cwd, stdio: ["ignore", process.stderr, process.stderr], shell: process.platform === "win32"});
+    if (result.error) {
+        throw new Error(`${what}: ${command} couldn't be run (${result.error.message}).`);
+    }
+    if (result.status !== 0) {
+        throw new Error(`${what} failed (exit code ${result.status}): what ${command} said is above.`);
+    }
+}
+
+function sleep(milliseconds) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+// Runs `build` holding a lock file, which names the process holding it: several launchers start at once (an editor's
+// windows), and a build that empties its folder first mustn't run beside another, or beside a mapper reading the folder.
+// A lock whose process has ended is taken over
+function withBuildLock(lock, build) {
+    for (;;) {
+        try {
+            fs.writeFileSync(lock, String(process.pid), {flag: "wx"});
+            break;
+        } catch (error) {
+            if (error.code !== "EEXIST") {
+                throw error;
+            }
+        }
+        const holder = Number(fs.readFileSync(lock, "utf8"));
+        try {
+            process.kill(holder, 0);
+            sleep(200);
+        } catch (error) {
+            if (error.code !== "ESRCH") {
+                throw error;
+            }
+            fs.rmSync(lock, {force: true});
+        }
+    }
+    try {
+        return build();
+    } finally {
+        fs.rmSync(lock, {force: true});
+    }
+}
+
+// The checkout's JavaScript API (TypeScript 7's, as the fork ships it), compiled by its own binary from the commit it is at,
+// with the stamp beside it saying which; its folder
+function apiOf({repo, commit}, binary) {
+    const dist = path.join(repo, "npm", "tsrs", "dist");
+    const stamp = path.join(dist, "stem-ts.commit");
+    const isBuilt = () => fs.existsSync(stamp) && fs.readFileSync(stamp, "utf8").trim() === commit;
+    if (isBuilt()) {
+        return dist;
+    }
+    withBuildLock(path.join(repo, "npm", "stem-ts-build.lock"), () => {
+        // Another launcher may have built it while this one waited
+        if (!isBuilt()) {
+            buildApi(repo, binary);
+            fs.writeFileSync(stamp, commit + "\n");
+        }
+    });
+    return dist;
+}
+
+function buildApi(repo, binary) {
+    process.stderr.write(`Building stem-ts ${tag}'s JavaScript API in ${repo}, once for this commit\n`);
+    const npmFolder = path.join(repo, "npm");
+    const nodeTypes = require(path.join(npmFolder, "package.json")).devDependencies["@types/node"];
+    const installed = path.join(npmFolder, "node_modules", "@types", "node", "package.json");
+    if (!fs.existsSync(installed) || JSON.parse(fs.readFileSync(installed, "utf8")).version !== nodeTypes) {
+        buildStep("npm", ["install", "--no-save", "--no-package-lock", "--ignore-scripts", `@types/node@${nodeTypes}`], npmFolder,
+            "Installing the Node types stem-ts's JavaScript API is compiled with");
+    }
+    buildStep(process.execPath, [path.join(npmFolder, "build.mjs"), "--sdk-only", "--tsc", binary], repo, "Building stem-ts's JavaScript API");
+}
+
 // What tsrs said, with the diagnostics about Stem's own files taken out: a diagnostic is its first line, `path(line,col):
 // error TSnnnn: ...` (or with no path, about the project as a whole), and the indented lines that follow it
 function withoutStem(output, cwd) {
@@ -98,7 +177,10 @@ function withoutStem(output, cwd) {
 }
 
 function main() {
-    const binary = binaryOf(checkout());
+    const found = checkout();
+    const binary = binaryOf(found);
+    // Built before the compiler starts, so the mapper it starts finds it
+    apiOf(found, binary);
     const args = process.argv.slice(2);
     const skipStem = args.includes("--skip-stem");
     const tsrsArgs = args.filter(arg => arg !== "--skip-stem");
@@ -117,9 +199,14 @@ function main() {
     process.exitCode = errors > 0 ? 1 : failedSilently ? (result.status ?? 1) : 0;
 }
 
-try {
-    main();
-} catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = 1;
+// The content mapper finds the same checkout, binary and API through these
+module.exports = {checkout, binaryOf, apiOf};
+
+if (require.main === module) {
+    try {
+        main();
+    } catch (error) {
+        process.stderr.write(`${error.message}\n`);
+        process.exitCode = 1;
+    }
 }
