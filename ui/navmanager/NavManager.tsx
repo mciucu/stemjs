@@ -9,6 +9,7 @@ import {BasicOrientedElement, type BasicOrientedElementType, NavSection} from ".
 import {initializeSwipeEvents} from "./NavSwipeDetection";
 import {SessionStorageMap} from "../../base/StorageMap";
 import {type DirectionType, Orientation, Direction} from "../Constants";
+import {cached} from "../../decorators/Cached";
 
 
 interface SidePanelGroupOptions {
@@ -148,13 +149,6 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
 
     declare leftSidePanel?: SidePanel;
     declare rightSidePanel?: SidePanel;
-    declare leftPanelToggler?: LeftSideNavIcon;
-    declare rightPanelToggler?: RightSideNavIcon;
-    declare wrappedToggler?: WrappedNavIcon;
-    declare leftConditioned?: NavSection;
-    declare rightConditioned?: NavSection;
-    declare leftConditionedWrapper?: NavSection;
-    declare rightConditionedWrapper?: NavSection;
     declare pager?: PagedHorizontalOverflow;
     declare navigationPanel?: BasicOrientedElementType;
     declare wrappedPanel?: BasicOrientedElementType;
@@ -174,8 +168,6 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
         };
     }
 
-    // JSX always yields BaseUIElement, never the tag's own class, so each cached element is cast back
-    // to what it is - the fields below are read for members only the concrete class has.
     initLeftSidePanel() {
         this.leftSidePanel = <SidePanel anchor={Direction.LEFT} name="left" persistent={this.options.persistentLeftSidePanel}>
             <PagedHorizontalOverflow ref={this.refLink("pager")} styleSheet={this.getPagerStyleSheet()}>
@@ -245,29 +237,26 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
     }
 
     // TODO: lots of duplicate code here, with left/right stuff
-    getLeftSideIcon() {
-        if (!this.leftSidePanel) {
-            return null;
-        }
+    @cached
+    get leftPanelToggler(): LeftSideNavIcon {
+        return <LeftSideNavIcon onClick={() => this.leftSideIconAction()} />;
+    }
 
-        if (!this.leftPanelToggler) {
-            this.leftPanelToggler = <LeftSideNavIcon onClick={() => this.leftSideIconAction()} />;
-        }
-        return this.leftPanelToggler;
+    getLeftSideIcon() {
+        return this.leftSidePanel ? this.leftPanelToggler : null;
     }
 
     rightSideIconAction() {
         this.toggleRightSidePanel();
     }
 
+    @cached
+    get rightPanelToggler(): RightSideNavIcon {
+        return <RightSideNavIcon onClick={() => this.rightSideIconAction()} />;
+    }
+
     getRightSideIcon() {
-        if (!this.rightSidePanel) {
-            return null;
-        }
-        if (!this.rightPanelToggler) {
-            this.rightPanelToggler = <RightSideNavIcon onClick={() => this.rightSideIconAction()} />;
-        }
-        return this.rightPanelToggler;
+        return this.rightSidePanel ? this.rightPanelToggler : null;
     }
 
     getFixedWidth() {
@@ -275,8 +264,8 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
         for (let child of this.children as UIElement[]) {
             width += child.getWidth();
         }
-        width -= this.getLeftConditioned().getWidth();
-        width -= this.getRightConditioned().getWidth();
+        width -= this.leftConditioned.getWidth();
+        width -= this.rightConditioned.getWidth();
         return width;
     }
 
@@ -295,12 +284,9 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
         }
     }
 
-    getWrappedIcon() {
-        if (!this.wrappedToggler) {
-            this.wrappedToggler = <WrappedNavIcon onClick={() => this.wrappedIconAction()}
-                                               className={this.wrapped ? "" : "hidden"} />;
-        }
-        return this.wrappedToggler;
+    @cached
+    get wrappedToggler(): WrappedNavIcon {
+        return <WrappedNavIcon onClick={() => this.wrappedIconAction()} className={this.wrapped ? "" : "hidden"} />;
     }
 
     getLeftFixed(): UIChild[] {
@@ -311,36 +297,24 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
         return [];
     }
 
-    getLeftConditionedWrapper() {
-        if (!this.leftConditionedWrapper) {
-            this.leftConditionedWrapper = <NavSection anchor={Direction.LEFT}>
-                {this.getLeftConditioned()}
-            </NavSection>;
-        }
-        return this.leftConditionedWrapper;
+    @cached
+    get leftConditionedWrapper(): NavSection {
+        return <NavSection anchor={Direction.LEFT}>{this.leftConditioned}</NavSection>;
     }
 
-    getRightConditionedWrapper() {
-        if (!this.rightConditionedWrapper) {
-            this.rightConditionedWrapper = <NavSection anchor={Direction.RIGHT}>
-                {this.getRightConditioned()}
-            </NavSection>;
-        }
-        return this.rightConditionedWrapper;
+    @cached
+    get rightConditionedWrapper(): NavSection {
+        return <NavSection anchor={Direction.RIGHT}>{this.rightConditioned}</NavSection>;
     }
 
-    getLeftConditioned() {
-        if (!this.leftConditioned) {
-            this.leftConditioned = <NavSection>{this.getLeftConditionedChildren()}</NavSection>;
-        }
-        return this.leftConditioned;
+    @cached
+    get leftConditioned(): NavSection {
+        return <NavSection>{this.getLeftConditionedChildren()}</NavSection>;
     }
 
-    getRightConditioned() {
-        if (!this.rightConditioned) {
-            this.rightConditioned =  <NavSection>{this.getRightConditionedChildren()}</NavSection>;
-        }
-        return this.rightConditioned;
+    @cached
+    get rightConditioned(): NavSection {
+        return <NavSection>{this.getRightConditionedChildren()}</NavSection>;
     }
 
     toggleSidePanel(mainPanel: SidePanel, toggleEvent: string) {
@@ -365,10 +339,10 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
         return [
             this.getLeftSideIcon(),
             this.getLeftFixed(),
-            this.getLeftConditionedWrapper(),
-            this.getWrappedIcon(),
+            this.leftConditionedWrapper,
+            this.wrappedToggler,
             <NavSection style={{marginLeft: "auto"}}>
-              {this.getRightConditionedWrapper()}
+              {this.rightConditionedWrapper}
             </NavSection>,
             this.getRightFixed(),
             this.getRightSideIcon(),
@@ -404,24 +378,24 @@ class NavManager extends UI.Primitive("nav")<NavManagerOptions> {
             this.wrappedPanel = <BasicOrientedElement orientation={Orientation.VERTICAL} styleSheet={this.styleSheet}/>;
             this.pager.appendChild(this.wrappedPanel);
 
-            changeParent(this.getRightConditioned(), this.wrappedPanel);
-            changeParent(this.getLeftConditioned(), this.wrappedPanel);
-            this.getRightConditioned().redraw();
-            this.getLeftConditioned().redraw();
-            this.getWrappedIcon().removeClass("hidden");
+            changeParent(this.rightConditioned, this.wrappedPanel);
+            changeParent(this.leftConditioned, this.wrappedPanel);
+            this.rightConditioned.redraw();
+            this.leftConditioned.redraw();
+            this.wrappedToggler.removeClass("hidden");
         };
 
         const unwrapNavElements = () => {
             this.wrapped = false;
-            this.getWrappedIcon().addClass("hidden");
-            changeParent(this.getLeftConditioned(), this.getLeftConditionedWrapper());
-            changeParent(this.getRightConditioned(), this.getRightConditionedWrapper());
+            this.wrappedToggler.addClass("hidden");
+            changeParent(this.leftConditioned, this.leftConditionedWrapper);
+            changeParent(this.rightConditioned, this.rightConditionedWrapper);
             this.pager.eraseChild(this.wrappedPanel);
-            this.getLeftConditioned().redraw();
-            this.getRightConditioned().redraw();
+            this.leftConditioned.redraw();
+            this.rightConditioned.redraw();
         };
 
-        if (this.getLeftConditioned().children.length || this.getRightConditioned().children.length) {
+        if (this.leftConditioned.children.length || this.rightConditioned.children.length) {
             if (!this.wrapped) {
                 this.unwrappedTotalWidth = 10;
                 for (let child of this.children as UIElement[]) {

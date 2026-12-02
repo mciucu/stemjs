@@ -8,6 +8,7 @@ import {type Constructor} from "../../base/Utils";
 import {Size} from "../Constants";
 import {NodeAttributes} from "../NodeAttributes";
 import {type RowLikeElement, Table} from "./Table";
+import {cached} from "../../decorators/Cached";
 
 export interface EntriesManagerOptions<T = any> {
     comparator?: (a: T, b: T) => number;
@@ -98,7 +99,6 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
     class RangeTable extends TableClass {
         lowIndex: number = 0;
         highIndex: number = 0;
-        entriesManager?: EntriesManager<BaseType>;
         scrollState?: number;
         inSetScroll?: boolean;
         declare options: ExtendedOptions<Table<BaseType>, RangeTableOptions>;
@@ -126,11 +126,9 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             return this.options.rowHeight || this.getRangePanelStyleSheet().rowHeight;
         }
 
-        getEntriesManager(): EntriesManager {
-            if (!this.entriesManager) {
-                this.entriesManager = new EntriesManager<BaseType>(this.getEntries());
-            }
-            return this.entriesManager;
+        @cached
+        get entriesManager(): EntriesManager {
+            return new EntriesManager<BaseType>(this.getEntries());
         }
 
         extraNodeAttributes(attr: NodeAttributes): void {
@@ -140,7 +138,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
 
         render(): UIChild {
             const rangePanelStyleSheet = this.getRangePanelStyleSheet();
-            const fakePanelHeight = (this.getRowHeight() * this.getEntriesManager().getEntriesCount() + 1) + "px";
+            const fakePanelHeight = (this.getRowHeight() * this.entriesManager.getEntriesCount() + 1) + "px";
             const headHeight = this.thead?.getHeight() || 0;
             this.computeIndices();
 
@@ -187,7 +185,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             // TODO: this method should not be here, and tables should have a method "getEntriesToRender" which will be overwritten in this class.
             this.rows = [];
 
-            const entries = this.getEntriesManager().getEntriesRange(this.lowIndex, this.highIndex);
+            const entries = this.entriesManager.getEntriesRange(this.lowIndex, this.highIndex);
 
             for (let i = 0; i < entries.length; i += 1) {
                 const entry = entries[i];
@@ -201,7 +199,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             if (this.lowIndex + 1 > this.highIndex) {
                 return `No results. Jump to `;
             }
-            return `${this.lowIndex + 1} ➞ ${this.highIndex} of ${this.getEntriesManager().getEntriesCount()}. `;
+            return `${this.lowIndex + 1} ➞ ${this.highIndex} of ${this.entriesManager.getEntriesCount()}. `;
         }
 
         jumpToIndex(index: number | null): void {
@@ -210,7 +208,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             }
             // Set the scroll so that the requested position is in the center.
             const lowIndex = Math.floor(index - (this.highIndex - this.lowIndex) / 2 + 1);
-            const scrollRatio = lowIndex / (this.getEntriesManager().getEntriesCount() + 0.5);
+            const scrollRatio = lowIndex / (this.entriesManager.getEntriesCount() + 0.5);
             this.scrollablePanel.node.scrollTop = scrollRatio * this.scrollablePanel.node.scrollHeight;
         }
 
@@ -219,7 +217,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
                 return;
             }
             const scrollRatio = this.scrollablePanel.node.scrollTop / this.scrollablePanel.node.scrollHeight;
-            const entriesCount = this.getEntriesManager().getEntriesCount();
+            const entriesCount = this.entriesManager.getEntriesCount();
             // Computing of entries range is made using the physical scroll on the fake panel.
             this.lowIndex = Math.floor(scrollRatio * (entriesCount + 0.5));
             if (isNaN(this.lowIndex)) {
@@ -247,7 +245,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             // Ugly hack for chrome stabilization.
             // This padding top makes the scrollbar appear only on the tbody side
             this.tableContainer.setStyle("paddingTop", this.thead.getHeight() + "px");
-            this.fakePanel.setHeight(this.getRowHeight() * this.getEntriesManager().getEntriesCount() + "px");
+            this.fakePanel.setHeight(this.getRowHeight() * this.entriesManager.getEntriesCount() + "px");
             // The scrollable panel must have the exact height of the tbody so that there is consistency between entries
             // rendering and scroll position.
             this.scrollablePanel.setHeight(this.getRowHeight() * (this.highIndex - this.lowIndex) + "px");
@@ -303,11 +301,11 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
                 }
             });
             this.addListener("showCurrentUser", () => {
-                const index = this.getEntriesManager().getEntries().map((entry) => entry.userId).indexOf((globalThis as any).USER?.id) + 1;
+                const index = this.entriesManager.getEntries().map((entry) => entry.userId).indexOf((globalThis as any).USER?.id) + 1;
                 this.jumpToIndex(index);
             });
             // Delay is added for smoother experience of scrolling.
-            this.attachChangeListener(this.getEntriesManager(), () => {
+            this.attachChangeListener(this.entriesManager, () => {
                 this.setScroll();
             });
         }

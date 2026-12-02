@@ -1,3 +1,5 @@
+import {cached} from "../decorators/Cached";
+
 // Class for working with IndexedDB for large data storage
 // Similar to StorageMap but using IndexedDB instead of localStorage/sessionStorage
 // IndexedDB has much larger storage limits (typically 50MB+ to several GB)
@@ -5,7 +7,6 @@ export class IndexedDBMap {
     dbName: string;
     storeName: string;
     version: number;
-    private dbPromise: Promise<IDBDatabase> | null = null;
 
     constructor(dbName: string, storeName: string = "default", version: number = 1) {
         this.dbName = dbName;
@@ -13,28 +14,26 @@ export class IndexedDBMap {
         this.version = version;
     }
 
-    private getDB(): Promise<IDBDatabase> {
-        if (!this.dbPromise) {
-            this.dbPromise = new Promise((resolve, reject) => {
-                const request = indexedDB.open(this.dbName, this.version);
+    @cached
+    private get db(): Promise<IDBDatabase> {
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.dbName, this.version);
 
-                request.onerror = () => reject(request.error);
-                request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => resolve(request.result);
 
-                request.onupgradeneeded = (event) => {
-                    const db = (event.target as IDBOpenDBRequest).result;
-                    if (!db.objectStoreNames.contains(this.storeName)) {
-                        db.createObjectStore(this.storeName);
-                    }
-                };
-            });
-        }
-        return this.dbPromise;
+            request.onupgradeneeded = (event) => {
+                const db = (event.target as IDBOpenDBRequest).result;
+                if (!db.objectStoreNames.contains(this.storeName)) {
+                    db.createObjectStore(this.storeName);
+                }
+            };
+        });
     }
 
     async get(key: string): Promise<any> {
         try {
-            const db = await this.getDB();
+            const db = await this.db;
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction(this.storeName, "readonly");
                 const store = transaction.objectStore(this.storeName);
@@ -50,7 +49,7 @@ export class IndexedDBMap {
 
     async set(key: string, value: unknown): Promise<boolean> {
         try {
-            const db = await this.getDB();
+            const db = await this.db;
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction(this.storeName, "readwrite");
                 const store = transaction.objectStore(this.storeName);
@@ -66,7 +65,7 @@ export class IndexedDBMap {
 
     async delete(key: string): Promise<boolean> {
         try {
-            const db = await this.getDB();
+            const db = await this.db;
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction(this.storeName, "readwrite");
                 const store = transaction.objectStore(this.storeName);
@@ -87,7 +86,7 @@ export class IndexedDBMap {
 
     async keys(): Promise<string[]> {
         try {
-            const db = await this.getDB();
+            const db = await this.db;
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction(this.storeName, "readonly");
                 const store = transaction.objectStore(this.storeName);
@@ -103,7 +102,7 @@ export class IndexedDBMap {
 
     async clear(): Promise<boolean> {
         try {
-            const db = await this.getDB();
+            const db = await this.db;
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction(this.storeName, "readwrite");
                 const store = transaction.objectStore(this.storeName);
