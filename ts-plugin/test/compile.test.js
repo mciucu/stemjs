@@ -48,7 +48,7 @@ module.exports = (stemTs, check) => {
     const unresolvedConfig = path.join(FIXTURE, "tsconfig.unresolved.json");
     fs.writeFileSync(unresolvedConfig, JSON.stringify({
         extends: "./tsconfig.json",
-        contentMappers: [{package: "ts-plugin-registered-styles", extensions: [".ts", ".tsx"], options: {stemRoot: "stem-core"}}],
+        contentMappers: [{package: "stem-ts-mapper", extensions: [".ts", ".tsx"], options: {stemRoot: "stem-core"}}],
     }));
     try {
         const unresolved = diagnosticsOf(path.basename(unresolvedConfig)).filter(diagnostic => diagnostic.code === "stem99001");

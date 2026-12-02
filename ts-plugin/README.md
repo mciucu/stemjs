@@ -1,4 +1,4 @@
-# ts-plugin-registered-styles
+# stem-ts-mapper
 
 Teaches TypeScript what Stem's decorators do, so the types you'd have to write by hand come from the decorator
 you already wrote.
@@ -276,7 +276,7 @@ reports it as an implicit `any`. **Stem's own source relies on this**: `MoneyObj
 
 ```json
 "devDependencies": {
-    "ts-plugin-registered-styles": "file:./stem-core/ts-plugin"
+    "stem-ts-mapper": "file:./stem-core/ts-plugin"
 }
 ```
 
@@ -284,7 +284,7 @@ reports it as an implicit `any`. **Stem's own source relies on this**: `MoneyObj
 
 ```json
 "compilerOptions": {"valueOfArithmetic": true, "jsxChildrenCollected": true},
-"contentMappers": [{"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"]}]
+"contentMappers": [{"package": "stem-ts-mapper", "extensions": [".ts", ".tsx"]}]
 ```
 
 If stem isn't importable as `stem-core` from your files, say where it is - the modules the rewrite references

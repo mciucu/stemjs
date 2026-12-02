@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the plugin's tests: what the rewrite makes of the fixture, and the fixture compiled by stem-ts. Both go through
 // stem-ts.js, so STEM_TS_REPO names its checkout; run it from a project with this folder installed as
-// ts-plugin-registered-styles:
+// stem-ts-mapper:
 //     cd web-admin && node ../stem-core/ts-plugin/test/run.js
 
 const {openStemTs} = require("../stemTsApi");

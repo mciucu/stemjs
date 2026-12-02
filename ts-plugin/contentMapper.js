@@ -5,7 +5,7 @@
 // has to let a mapper take .ts and .tsx, which stock TypeScript 7 doesn't.
 //
 // The project names it in its tsconfig, with this folder installed as that package (a file: dependency):
-//   "contentMappers": [{"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "stemjs"}}]
+//   "contentMappers": [{"package": "stem-ts-mapper", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "stemjs"}}]
 
 const path = require("path");
 const {openStemTs} = require("./stemTsApi");
