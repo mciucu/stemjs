@@ -8,6 +8,8 @@ interface StyleRuleOptions {
     getKey?: (key: string | symbol) => string;
     inherit?: boolean;
     selector?: string;
+    // Applied to the rule as written, once evaluated: what a decorator built on styleRuleCustom changes in every rule it takes
+    transform?: (style: StyleRuleObject) => StyleRuleObject;
 }
 
 interface StyleDescriptor extends LegacyPropertyDescriptor {
@@ -30,6 +32,12 @@ function evaluateStyleRuleObject(target: object, initializer: (() => StyleRuleOb
         result = Object.assign({}, ...result);
     }
     return result;
+}
+
+// The rule's own value, as written and evaluated, with what its decorator changes in it
+function ownStyleRuleObject(target: object, initializer: (() => StyleRuleObject) | undefined, value: WrittenStyleRule, options: StyleRuleOptions): StyleRuleObject {
+    const style = evaluateStyleRuleObject(target, initializer, value, options);
+    return style !== undefined && options.transform ? options.transform(style) : style;
 }
 
 function getStyleRuleKey(key: string | symbol): string {
@@ -82,9 +90,10 @@ function assignedStyleRule(target: object, key: string | symbol, options: StyleR
         objInitializer(this: StyleSheet) {
             const written = (this as any)[WRITTEN_RULES]?.[key] as WrittenStyleRule[] | undefined;
             const level = declaringPrototypes(this, recordKey).indexOf(target);
-            let style = evaluateStyleRuleObject(this, undefined, written?.[level] as WrittenStyleRule, options);
+            let style = ownStyleRuleObject(this, undefined, written?.[level] as WrittenStyleRule, options);
             if (style === undefined) {
-                throw new Error(`${target.constructor.name}.${String(key)}: no value was assigned to the style rule`);
+                throw new Error(`${target.constructor.name}.${String(key)}: no value was assigned to the style rule yet. ` +
+                    "A rule that reads it before its line has run is written as a function: rule = () => ({...})");
             }
             if (options.selector) {
                 style["selectorName"] = options.selector;
@@ -155,7 +164,7 @@ function styleRuleWithOptions(...optionsArgs: StyleRuleOptions[]): FakedDecorato
         const {initializer, value} = descriptor;
 
         descriptor.objInitializer = function (this: StyleSheet) {
-            let style = evaluateStyleRuleObject(this, initializer, value, options);
+            let style = ownStyleRuleObject(this, initializer, value, options);
 
             if (options.selector) {
                 style["selectorName"] = options.selector;

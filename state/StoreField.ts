@@ -99,10 +99,13 @@ export class FieldDescriptor {
         this.rawDescriptor = rawDescriptor;
     }
 
+    // The value the field is declared with. Babel hands the decorator its initializer; compiled the TypeScript way the
+    // declaration assigns it in the constructor, through the setter, so it is the raw value until the constructor's body
+    // (where this is asked) assigns another
     // TODO Use this to support lazy initialization
     getDefaultValue(obj: object): unknown {
-        const {initializer} = this.rawDescriptor;
-        return initializer?.call(obj);
+        const initializer = this.rawDescriptor?.initializer;
+        return initializer ? initializer.call(obj) : (obj as Record<string | symbol, unknown>)[this.rawField as string | symbol];
     }
 
     makeDescriptor(): PropertyDescriptor {

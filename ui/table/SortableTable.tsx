@@ -9,15 +9,16 @@ import {ColumnHandler} from "../../base/ColumnHandler";
 
 
 export class SortableTableStyle extends StyleSheet {
+    // A function, so it reads sortIcon, declared after it, once every rule has its value
     @styleRule
-    container = {
+    container = () => ({
         [" th:hover ." + this.sortIcon.getClassName()]: {
             visibility: "inherit",
         },
         " th:hover": {
             cursor: "pointer",
         }
-    };
+    });
 
     @styleRule
     sortIcon = {

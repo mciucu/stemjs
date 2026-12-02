@@ -132,14 +132,10 @@ export class TitledDividerStyle extends SectionDividerStyle {
     barPadding = 1;
     transitionTime = 0.3;
 
+    // What both bars share, each rule taking a copy, so neither writes into the other
     dividerStyle = {
         backgroundColor: "white",
         borderColor: "#DDD !important",
-    };
-
-    @styleRuleInherit
-    horizontalDivider = Object.assign(this.dividerStyle, {
-        display: "inline-flex",
         alignItems: "center",
         flexDirection: "column",
         ">*": {
@@ -157,7 +153,13 @@ export class TitledDividerStyle extends SectionDividerStyle {
             flex: ".2",
             alignItems: "center",
         }
-    });
+    };
+
+    @styleRuleInherit
+    horizontalDivider = {
+        ...this.dividerStyle,
+        display: "inline-flex",
+    };
 
     @styleRule
     horizontalDots = {
@@ -165,10 +167,10 @@ export class TitledDividerStyle extends SectionDividerStyle {
     };
 
     @styleRuleInherit
-    verticalDivider = Object.assign(this.dividerStyle, {
+    verticalDivider = {
+        ...this.dividerStyle,
         display: "flex",
-        alignItems: "center",
-    });
+    };
 
     @styleRule
     verticalDots = {

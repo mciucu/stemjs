@@ -16,15 +16,16 @@ export class TableStyle extends StyleSheet {
         borderTop: 0,
     }
 
+    // A function, so it reads the cellStyle a subclass sets once its constructor has run
     @styleRule
-    container = {
+    container = () => ({
         width: "100%",
         maxWidth: "100%",
         marginBottom: 20,
         borderSpacing: 0,
         borderCollapse: "collapse",
         ">*>*>td,th": this.cellStyle,
-    };
+    });
 
     @styleRule
     tableStripped = {
