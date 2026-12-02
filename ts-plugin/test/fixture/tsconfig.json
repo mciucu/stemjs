@@ -12,6 +12,7 @@
         "skipLibCheck": true,
         "noEmit": true,
         "valueOfArithmetic": true,
+        "jsxChildrenCollected": true,
         "paths": {
             "@stemjs/*": ["../../../*"]
         }

@@ -228,11 +228,15 @@ the array. `test/transform.test.js` pins what `UIBase.ts` itself gets.
 ## A single JSX child against a list of children
 
 An element whose own options hold its children as a list (mutated in place) has a tag checked against that list.
-TypeScript follows React's convention that a lone child is passed through as itself, so it checks one child against the
-whole list and reports it, though `createElement` collects one child, several or an array alike. That stays as
-TypeScript has it: a component that takes a lone child declares its children as written (`UIChild`). Rewriting the
-children of a class's own options into their written form was tried, and broke generic elements' compatibility with
-their bases (an `SVGUIElement<ExtraOptions & SVGOptions>` subclass). `test/fixture/children.tsx` asserts what reports.
+TypeScript follows React's convention that a lone child is passed through as itself, so it would check one child against
+the whole list and report it, though `createElement` collects one child, several or an array alike.
+
+stem-ts states Stem's convention as a compiler option, `jsxChildrenCollected`: where the children prop holds only lists
+(or nothing), a lone child is checked as a list of one, and a wrong one reports at itself, as it would among several. An
+array written as the lone child is the list itself, as `createElement` flattens it, and a prop that also takes a single
+child (`UIChild`, a `string`) is checked as TypeScript has it. The types are left alone: rewriting the children of a
+class's own options into their written form was tried, and broke generic elements' compatibility with their bases (an
+`SVGUIElement<ExtraOptions & SVGOptions>` subclass). `test/fixture/children.tsx` asserts both directions.
 
 ## A sheet a subclass registers for itself
 
@@ -276,10 +280,10 @@ reports it as an implicit `any`. **Stem's own source relies on this**: `MoneyObj
 }
 ```
 
-2. Name the mapper in `tsconfig.json`, with `valueOfArithmetic`:
+2. Name the mapper in `tsconfig.json`, with `valueOfArithmetic` and `jsxChildrenCollected`:
 
 ```json
-"compilerOptions": {"valueOfArithmetic": true},
+"compilerOptions": {"valueOfArithmetic": true, "jsxChildrenCollected": true},
 "contentMappers": [{"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"]}]
 ```
 
@@ -303,7 +307,7 @@ node stem-core/ts-plugin/stem-ts.js --lsp --stdio      # as an editor's language
 `--runExternalCode` lets the compiler start the mapper, which it otherwise refuses to; a language server takes it as its
 client's `initializationOptions.runExternalCode`. stem-ts is tsrs (TypeScript 7 in Rust) with what Stem needs: a
 mapper may take `.ts` and `.tsx`, which stock TypeScript 7 lets it take only for files of other kinds (`.vue`,
-`.css`), and `valueOfArithmetic`.
+`.css`), `valueOfArithmetic` and `jsxChildrenCollected`.
 
 `"liftNoCheck": true` among the mapper's options blanks every `// @ts-nocheck` line, for a preview of what a project
 would report without them, no file changed.

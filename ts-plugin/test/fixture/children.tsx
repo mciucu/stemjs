@@ -1,8 +1,6 @@
-// createElement collects a tag's children into an array however many are written, so an element that mutates
-// them in place declares them as one. TypeScript counts what the tag writes instead, by React's convention that a
-// lone child is passed as itself, and reports a lone child against an array-typed prop: that holds as TypeScript has
-// it (a component that takes one child declares its children as written, UIChild). A child that doesn't belong there
-// reports too.
+// createElement collects a tag's children into an array however many are written, so an element that mutates them in
+// place declares them as one. A lone child is checked as that array's one entry (stem-ts's jsxChildrenCollected), where
+// TypeScript would check it against the whole array. A child that doesn't belong there reports, alone or in company.
 
 import {UI, UIElement, type UIChild} from "../../../ui/UIBase";
 
@@ -24,19 +22,25 @@ class Deck extends UIElement<DeckOptions> {
     }
 }
 
+// Takes one child, and says so
+interface FrameOptions {
+    children?: string;
+}
+
+class Frame extends UIElement<FrameOptions> {}
+
 declare const ledger: Ledger;
 declare const pages: UIChild[];
 
 class Album extends UIElement {
     one(): void {
-        // One child is collected into the array the prop holds, but TypeScript checks it against the whole array
-        // @ts-expect-error
+        // One child is collected into the array the prop holds
         const deck = <Deck><Page/></Deck>;
         deck.add(<Page/>);
     }
 
     several(): void {
-        // Which is what TypeScript already expects of two or more
+        // As two or more are
         const deck = <Deck><Page/><Page/></Deck>;
         deck.add(<Page/>);
     }
@@ -49,9 +53,13 @@ class Album extends UIElement {
 
     text(): void {
         // So is lone text
-        // @ts-expect-error
         const deck = <Deck>only me</Deck>;
         deck.add(<Page/>);
+    }
+
+    single(): UIChild {
+        // A prop that takes one child is checked against it, as TypeScript has it
+        return <Frame>titled</Frame>;
     }
 
     wrongChild(): void {
@@ -66,6 +74,12 @@ class Album extends UIElement {
         // @ts-expect-error
         const deck = <Deck><Page/>{ledger}</Deck>;
         deck.add(<Page/>);
+    }
+
+    wrongSingle(): UIChild {
+        // ...or given to a prop that takes one child
+        // @ts-expect-error
+        return <Frame><Page/></Frame>;
     }
 }
 
