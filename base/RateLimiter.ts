@@ -1,4 +1,4 @@
-// A call held to a rate, the call given once, as the limiter is made: schedule() asks for it,
+// A call held to a rate, both a throttler and a debouncer, the call given once, as the limiter is made: schedule() asks for it,
 // flush() makes the one waited for at once, cancel() lets it go, cleanup() cancels (so an element's cleanup jobs take it).
 //   - debounce (ms): the call waits for the asks to stop this long, each ask waiting again
 //   - throttle (ms): at least this long between two calls; or RateLimiter.ON_ANIMATION_FRAME, once a frame, before the next draw

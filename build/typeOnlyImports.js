@@ -1,7 +1,7 @@
-// An import carrying only types is erased, but babel runs with onlyRemoveTypeImports, which strips the
+// An import carrying only types is erased, but the compiler runs with onlyRemoveTypeImports, which strips the
 // specifiers and leaves the statement. What survives is a bindingless import: an edge rollup counts,
 // reports cycles through, and orders the bundle by, while nothing actually depends on it. Dropping the
-// statement here, before babel, makes the two spellings of a type-only import equivalent, so neither can
+// statement here, before the compiler, makes the two spellings of a type-only import equivalent, so neither can
 // move the bundle.
 //
 // Without this, marking the types on the specifiers rather than on the statement is enough to close a
@@ -39,7 +39,7 @@ export function makeTypeOnlyEdgeTracker() {
 
     const plugin = {
         name: "type-only-edge-tracker",
-        // Ordered before babel, so the code here is still the TypeScript the type markers were written in
+        // Ordered before the compiler, so the code here is still the TypeScript the type markers were written in
         async transform(code, id) {
             const dropped = typeOnlyImports(code);
             for (const {source} of dropped) {

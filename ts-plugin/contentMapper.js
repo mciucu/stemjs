@@ -11,6 +11,7 @@ const loadTypeScript = require("./loadTypeScript");
 const {getAugmentedSource} = require("./transform");
 
 const VERBATIM = 0;
+const ATOM = 1;
 const ALIAS = 2;
 
 // TypeScript itself only parses here: the rewrite reads a file's syntax, never its types
@@ -31,10 +32,15 @@ function openProject({projectHandle, options = {}, compilerOptions = {}}) {
     return {};
 }
 
-// The rewritten text's segments against the source: an edit is a rename of the same length (a field's placeholder) or an
-// insertion (shifts), and everything between them is the source as written
-function mappingsOf(content, augmented) {
-    const edits = augmented.fields.map(field => ({offset: field.sourceStart, length: field.name.length, inserted: 0}));
+// The rewritten text's segments against the source: an edit is a rename of the same length (a field's placeholder, or a
+// lifted @ts-nocheck, replaced whole) or an insertion (shifts), and everything between them is the source as written. A
+// renamed field's own name is its declaration's, in the text added for it: that name maps back to the field (an Alias), so
+// a definition lands on the field and the field's uses are the member's, and the placeholder left in its place maps nowhere
+function mappingsOf(content, augmented, lifted) {
+    const edits = [
+        ...augmented.fields.map(field => ({offset: field.sourceStart, length: field.name.length, inserted: 0, kind: null})),
+        ...lifted.map(span => ({...span, inserted: 0, kind: ATOM})),
+    ];
     let previousShift = 0;
     for (const {offset, shiftAfter} of augmented.shifts) {
         edits.push({offset, length: 0, inserted: shiftAfter - previousShift});
@@ -54,23 +60,43 @@ function mappingsOf(content, augmented) {
     for (const edit of edits) {
         verbatimTo(edit.offset);
         if (edit.length) {
-            mappings.push([virtual, edit.length, source, edit.length, ALIAS]);
+            if (edit.kind !== null) {
+                mappings.push([virtual, edit.length, source, edit.length, edit.kind]);
+            }
             virtual += edit.length;
             source += edit.length;
         }
         virtual += edit.inserted;
     }
     verbatimTo(content.length);
-    return mappings;
+    // In the added text, after the source's segments, or inside an insertion's (a nested class's interface), where no
+    // segment is: the segments are then put in the order of the rewritten text
+    for (const field of augmented.fields) {
+        mappings.push([field.appendedStart, field.name.length, field.sourceStart, field.name.length, ALIAS]);
+    }
+    return mappings.sort((a, b) => a[0] - b[0]);
 }
 
-function transform({projectHandle, fileName, content}) {
+// A file's @ts-nocheck line directives, blanked: what it would say checked, with its text the same length and lines. The
+// spans blanked, each as long as the directive's word
+const NO_CHECK = /^([ \t]*\/\/[ \t]*)@ts-nocheck\b/gm;
+
+function withNoCheckLifted(content) {
+    const lifted = [];
+    const text = content.replace(NO_CHECK, (directive, before, offset) => {
+        lifted.push({offset: offset + before.length, length: directive.length - before.length});
+        return before + " ".repeat(directive.length - before.length);
+    });
+    return {text, lifted};
+}
+
+function transform({projectHandle, fileName, content: written}) {
+    const options = projects.get(projectHandle) || {};
+    // liftNoCheck (a mapper entry's option): every @ts-nocheck lifted, for a preview of what a project would report
+    const {text: content, lifted} = options.liftNoCheck ? withNoCheckLifted(written) : {text: written, lifted: []};
     const extension = fileName.endsWith(".tsx") ? ".tsx" : ".ts";
-    const augmented = getAugmentedSource(ts, fileName, content, projects.get(projectHandle) || {});
-    if (!augmented) {
-        return {text: content, extension, mappings: content.length ? [[0, content.length, 0, content.length, VERBATIM]] : []};
-    }
-    return {text: augmented.text, extension, mappings: mappingsOf(content, augmented)};
+    const augmented = getAugmentedSource(ts, fileName, content, options) || {text: content, fields: [], shifts: []};
+    return {text: augmented.text, extension, mappings: mappingsOf(written, augmented, lifted)};
 }
 
 function handle(request) {

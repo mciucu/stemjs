@@ -1,7 +1,5 @@
 import {deepCopy} from "../base/Utils";
 import {type StyleRuleObject, type StyleSheet} from "../ui/Style";
-import {lazyInit} from "./LazyInitialize";
-import {type LegacyPropertyDescriptor} from "./Utils";
 
 interface StyleRuleOptions {
     targetMethodName?: string;
@@ -12,19 +10,19 @@ interface StyleRuleOptions {
     transform?: (style: StyleRuleObject) => StyleRuleObject;
 }
 
-interface StyleDescriptor extends LegacyPropertyDescriptor {
-    objInitializer?: () => StyleRuleObject;
-    initializer: (() => StyleRuleObject) | undefined;
-}
-
 type StyleRuleFunction = () => StyleRuleObject;
 
 // What a @styleRule is written with: the object, a function that builds it, or an array merged into one.
 // The name is local: `StyleRuleValue` in ui/Style.ts is the class name a rule reads back as, not this
 type WrittenStyleRule = StyleRuleObject | StyleRuleFunction | (StyleRuleObject | StyleRuleFunction)[];
 
-function evaluateStyleRuleObject(target: object, initializer: (() => StyleRuleObject) | undefined, value: WrittenStyleRule, _options: StyleRuleOptions): StyleRuleObject {
-    let result = initializer ? initializer.call(target) : value;
+// What the prototype keeps of each rule it declares, under the rule's key (getKey): the style one sheet's rule is made of
+interface StyleRuleRecord {
+    styleFor(sheet: StyleSheet): StyleRuleObject;
+}
+
+function evaluateStyleRuleObject(written: WrittenStyleRule | undefined): StyleRuleObject | undefined {
+    let result = written;
     if (typeof result === "function") {
         result = result();
     }
@@ -32,12 +30,6 @@ function evaluateStyleRuleObject(target: object, initializer: (() => StyleRuleOb
         result = Object.assign({}, ...result);
     }
     return result;
-}
-
-// The rule's own value, as written and evaluated, with what its decorator changes in it
-function ownStyleRuleObject(target: object, initializer: (() => StyleRuleObject) | undefined, value: WrittenStyleRule, options: StyleRuleOptions): StyleRuleObject {
-    const style = evaluateStyleRuleObject(target, initializer, value, options);
-    return style !== undefined && options.transform ? options.transform(style) : style;
 }
 
 function getStyleRuleKey(key: string | symbol): string {
@@ -50,7 +42,7 @@ function getKeyframesRuleKey(key: string | symbol): string {
 
 export const PREFERRED_CLASS_NAME_KEY = Symbol("PreferredClassName");
 
-function getPreferredClassName(cls: object, key: string | symbol, _descriptor: PropertyDescriptor): string {
+function getPreferredClassName(cls: object, key: string | symbol): string {
     if (key !== "container") {
         return String(key);
     }
@@ -81,60 +73,8 @@ function declaringPrototypes(sheet: object, recordKey: string): object[] {
     return prototypes;
 }
 
-// A rule compiled as TypeScript compiles a legacy decorator (tsc, esbuild, Oxc): the decorator gets no initializer, and the
-// rule's value is assigned in the constructor. The setter records it; the getter makes the rule the first time it is read.
-// A value a base rule reads and a subclass sets is read once every constructor has run only if the rule is a function
-function assignedStyleRule(target: object, key: string | symbol, options: StyleRuleOptions, targetMethodName: string): PropertyDescriptor {
-    const recordKey = options.getKey!(key);
-    const record: {objInitializer: (this: StyleSheet) => StyleRuleObject} = {
-        objInitializer(this: StyleSheet) {
-            const written = (this as any)[WRITTEN_RULES]?.[key] as WrittenStyleRule[] | undefined;
-            const level = declaringPrototypes(this, recordKey).indexOf(target);
-            let style = ownStyleRuleObject(this, undefined, written?.[level] as WrittenStyleRule, options);
-            if (style === undefined) {
-                throw new Error(`${target.constructor.name}.${String(key)}: no value was assigned to the style rule yet. ` +
-                    "A rule that reads it before its line has run is written as a function: rule = () => ({...})");
-            }
-            if (options.selector) {
-                style["selectorName"] = options.selector;
-            }
-            if (options.inherit) {
-                const parentRecord = Object.getPrototypeOf(target)[recordKey];
-                if (!parentRecord) {
-                    console.error("You're trying to inherit a rule that isn't implemented in the parent: " + String(key));
-                }
-                style = deepCopy({}, parentRecord.objInitializer.call(this), style);
-            }
-            style[PREFERRED_CLASS_NAME_KEY] = getPreferredClassName(target, key, {});
-            return style;
-        },
-    };
-    (target as any)[recordKey] = record;
-    return {
-        configurable: true,
-        enumerable: true,
-        get(this: StyleSheet): unknown {
-            if (this === target) {
-                return undefined;
-            }
-            // A rule read by another rule while a fresh instance captures them (refreshWrittenRules): the sheet's own
-            const captureFor = this.options.captureFor;
-            if (captureFor) {
-                return (captureFor as any)[key];
-            }
-            const made = (this as any)[targetMethodName](record.objInitializer.call(this));
-            Object.defineProperty(this, key, {configurable: true, enumerable: true, writable: true, value: made});
-            return made;
-        },
-        set(this: StyleSheet, value: unknown): void {
-            const written = ((this as any)[WRITTEN_RULES] ??= {}) as Record<string | symbol, unknown[]>;
-            (written[key] ??= []).push(value);
-        },
-    };
-}
-
 // The rules as a theme change makes them again: the constructors run once more on a fresh instance, which only records what
-// they assign, so every rule's value is worked out with the theme as it is now. Nothing to do where rules kept their initializer
+// they assign, so every rule's value is worked out with the theme as it is now
 export function refreshWrittenRules(sheet: StyleSheet): void {
     if (!(sheet as any)[WRITTEN_RULES]) {
         return;
@@ -152,50 +92,66 @@ function styleRuleWithOptions(...optionsArgs: StyleRuleOptions[]): FakedDecorato
     }
     let targetMethodName = options.targetMethodName || "css";
 
-    function styleRuleDecorator(target: object, key: string | symbol, descriptor?: StyleDescriptor): PropertyDescriptor {
+    // A rule is a field, which TypeScript's legacy decorators (tsc, esbuild, Oxc) hand no value: the constructor assigns it.
+    // The setter records what it assigns; the getter makes the rule the first time it is read. A value a rule reads that is
+    // assigned after it (a subclass's, a later rule) is there by then only if the rule is a function
+    function styleRuleDecorator(target: object, key: string | symbol, descriptor?: PropertyDescriptor & {initializer?: unknown}): PropertyDescriptor {
         // Another decorator's accessor, not the rule as written: said here, where the class is declared, not when first read
         if (descriptor?.get) {
             throw new Error(`${target.constructor.name}.${String(key)} is decorated twice: a style rule takes one decorator`);
         }
-        // Compiled the TypeScript way: no initializer to keep, the rule is assigned in the constructor
-        if (!descriptor?.initializer) {
-            return assignedStyleRule(target, key, options, targetMethodName);
+        // Babel's legacy decorators keep the value from the constructor, so no rule would ever have one
+        if (descriptor?.initializer) {
+            throw new Error(`${target.constructor.name}.${String(key)}: compiled as Babel compiles decorators; Stem's take TypeScript's (stemjs/build/oxc.js)`);
         }
-        const {initializer, value} = descriptor;
-
-        descriptor.objInitializer = function (this: StyleSheet) {
-            let style = ownStyleRuleObject(this, initializer, value, options);
-
-            if (options.selector) {
-                style["selectorName"] = options.selector;
-            }
-
-            if (options.inherit) {
-                // Get the value we set in the prototype of the parent class
-                let parentDesc = Object.getPrototypeOf(target)[options.getKey!(key)];
-                if (!parentDesc) {
-                    console.error("You're trying to inherit a rule that isn't implemented in the parent: " + String(key));
+        const recordKey = options.getKey!(key);
+        const record: StyleRuleRecord = {
+            styleFor(sheet) {
+                const written = (sheet as any)[WRITTEN_RULES]?.[key] as WrittenStyleRule[] | undefined;
+                const level = declaringPrototypes(sheet, recordKey).indexOf(target);
+                let style = evaluateStyleRuleObject(written?.[level]);
+                if (style === undefined) {
+                    throw new Error(`${target.constructor.name}.${String(key)}: no value was assigned to the style rule yet. A rule that reads it before its line has run is written as a function: rule = () => ({...})`);
                 }
-                let parentStyle = evaluateStyleRuleObject(this, parentDesc.objInitializer, parentDesc.value, options);
-                style = deepCopy({}, parentStyle, style);
-            }
-
-            style[PREFERRED_CLASS_NAME_KEY] = getPreferredClassName(target, key, descriptor);
-
-            return style;
+                if (options.transform) {
+                    style = options.transform(style);
+                }
+                if (options.selector) {
+                    style["selectorName"] = options.selector;
+                }
+                if (options.inherit) {
+                    const parentRecord = Object.getPrototypeOf(target)[recordKey] as StyleRuleRecord | undefined;
+                    if (!parentRecord) {
+                        throw new Error(`${target.constructor.name}.${String(key)} inherits a rule its parent doesn't declare`);
+                    }
+                    style = deepCopy({}, parentRecord.styleFor(sheet), style);
+                }
+                style[PREFERRED_CLASS_NAME_KEY] = getPreferredClassName(target, key);
+                return style;
+            },
         };
-
-        // Change the prototype of this object to be able to access the old descriptor/value
-        (target as any)[options.getKey!(key)] = {...descriptor};
-
-        descriptor.initializer = function (this: StyleSheet) {
-            let style = descriptor.objInitializer!.call(this);
-            return (this as any)[targetMethodName](style);
+        (target as any)[recordKey] = record;
+        return {
+            configurable: true,
+            enumerable: true,
+            get(this: StyleSheet): unknown {
+                if (this === target) {
+                    return undefined;
+                }
+                // A rule read by another rule while a fresh instance captures them (refreshWrittenRules): the sheet's own
+                const captureFor = this.options.captureFor;
+                if (captureFor) {
+                    return (captureFor as any)[key];
+                }
+                const made = (this as any)[targetMethodName](record.styleFor(this));
+                Object.defineProperty(this, key, {configurable: true, enumerable: true, writable: true, value: made});
+                return made;
+            },
+            set(this: StyleSheet, value: unknown): void {
+                const written = ((this as any)[WRITTEN_RULES] ??= {}) as Record<string | symbol, unknown[]>;
+                (written[key] ??= []).push(value);
+            },
         };
-
-        delete descriptor.value;
-
-        return lazyInit(target, key, descriptor);
     }
 
     return styleRuleDecorator as FakedDecoratorType;
@@ -236,4 +192,3 @@ const keyframesRuleInherit = styleRuleWithOptions({
 });
 
 export {styleRule, styleRuleInherit, keyframesRule, keyframesRuleInherit, styleRuleWithOptions};
-

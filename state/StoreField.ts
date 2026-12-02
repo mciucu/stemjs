@@ -1,7 +1,6 @@
 import {StemDate, type DateInput} from "../time/Date";
 import {isFunction, isString} from "../base/Utils";
 import {type StoreObject} from "./Store";
-import {type LegacyPropertyDescriptor} from "../decorators/Utils";
 import {GlobalState, type StoreId} from "./State";
 
 export interface FieldOptions {
@@ -74,7 +73,6 @@ export class FieldDescriptor {
     type: FieldType & FieldLoaderSource;
     targetProto?: StoreObjectWithFields;
     key?: string;
-    rawDescriptor?: LegacyPropertyDescriptor;
     rawField?: string | symbol | ((key: string, descriptor?: FieldDescriptor) => string | symbol);
     cacheField?: false | symbol;
     loader?: FieldLoader;
@@ -88,7 +86,7 @@ export class FieldDescriptor {
         Object.assign(this, options);
     }
 
-    setTarget(targetProto: StoreObjectWithFields, key: string, rawDescriptor?: LegacyPropertyDescriptor): void {
+    setTarget(targetProto: StoreObjectWithFields, key: string): void {
         if (!targetProto.fieldDescriptors) {
             targetProto.fieldDescriptors = [];
         }
@@ -96,16 +94,12 @@ export class FieldDescriptor {
 
         this.targetProto = targetProto;
         this.key = key;
-        this.rawDescriptor = rawDescriptor;
     }
 
-    // The value the field is declared with. Babel hands the decorator its initializer; compiled the TypeScript way the
-    // declaration assigns it in the constructor, through the setter, so it is the raw value until the constructor's body
-    // (where this is asked) assigns another
-    // TODO Use this to support lazy initialization
+    // The value the field is declared with: the declaration assigns it in the constructor, through the setter, so it is the
+    // raw value until the constructor's body (where this is asked) assigns another
     getDefaultValue(obj: object): unknown {
-        const initializer = this.rawDescriptor?.initializer;
-        return initializer ? initializer.call(obj) : (obj as Record<string | symbol, unknown>)[this.rawField as string | symbol];
+        return (obj as Record<string | symbol, unknown>)[this.rawField as string | symbol];
     }
 
     makeDescriptor(): PropertyDescriptor {
@@ -194,11 +188,10 @@ export class FieldDescriptor {
 // TODO Implement a way to say @field(Array, "StoreObject") for instance
 // `const Spec` keeps @field("Currency") at the literal type, so the spec survives into FieldValue
 export function field<const Spec extends FieldType>(type: Spec, options: FieldOptions = {}): FieldDecorator<Spec> {
-    // The actual descriptor - supports both legacy JS decorators and can be gradually migrated to TS
     // Left open: the declared type is FieldDecorator<Spec>, whose mapped targetProto no implementation matches
-    return (targetProto: any, name: string, rawDescriptor?: LegacyPropertyDescriptor): PropertyDescriptor => {
+    return (targetProto: any, name: string): PropertyDescriptor => {
         const fieldDescriptor = new FieldDescriptor(type, options);
-        fieldDescriptor.setTarget(targetProto, name, rawDescriptor);
+        fieldDescriptor.setTarget(targetProto, name);
         return fieldDescriptor.makeDescriptor();
     };
 }

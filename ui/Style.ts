@@ -126,9 +126,9 @@ class StyleSheet extends Dispatchable {
         return theme.getStyleSheetInstance(this) as StyleRules<InstanceType<T>>;
     }
 
-    // The theme's instance of the sheet, made when it is first used: rules assigned in the constructors (assignedStyleRule)
-    // are worked out then, with the theme as it is by that time, as a rule kept as an initializer is when first read. Its
-    // element is made now, so the document holds the sheets in the order they were asked for, as when each was made at once
+    // The theme's instance of the sheet, made when it is first used: the rules its constructors assign are worked out then,
+    // with the theme as it is by that time. Its element is made now, so the document holds the sheets in the order they were
+    // asked for, as when each was made at once
     static createLazily(this: typeof StyleSheet, theme: Theme): StyleSheet {
         const name = this.getElementName(theme);
         const styleElement = StyleElement.create(document.head, {children: [], name});
@@ -245,10 +245,10 @@ class StyleSheet extends Dispatchable {
 
         for (const key of Object.keys(this)) {
             if ((this as any)[key] instanceof DynamicStyleElement) {
-                const desc = (this as any)["__style__" + key];
-                const func = desc && desc.objInitializer;
-                if (func) {
-                    (this as any)[key].options.style = func.call(this);
+                // The rule's record (decorators/Style.ts), on the prototype of the class that declares it
+                const record = (this as any)["__style__" + key];
+                if (record) {
+                    (this as any)[key].options.style = record.styleFor(this);
                 }
             }
         }
