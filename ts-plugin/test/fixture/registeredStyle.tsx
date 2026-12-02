@@ -35,11 +35,11 @@ export class Plain extends Framed {
     }
 }
 
-// A rule redeclared with the object it is written with, rather than with what it becomes
+// A rule redeclared with the object it is written with, rather than with what it becomes: reported on the class, of it and
+// of the interface the rewrite merges into it, which a @ts-expect-error in the source doesn't reach (compile.test.js asserts it)
 class RebuiltStyle extends FramedStyle {
     frame = {};
 }
 
 @registerStyle(RebuiltStyle)
-// @ts-expect-error
 export class Rebuilt extends Framed {}

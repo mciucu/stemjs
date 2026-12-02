@@ -11,15 +11,13 @@
         "jsxFactory": "UI.createElement",
         "skipLibCheck": true,
         "noEmit": true,
+        "valueOfArithmetic": true,
         "paths": {
             "@stemjs/*": ["../../../*"]
-        },
-        "plugins": [
-            {
-                "name": "ts-plugin-registered-styles",
-                "stemRoot": "@stemjs"
-            }
-        ]
+        }
     },
-    "include": ["stores.ts", "optional.ts", "short.ts","constructor.ts", "enums.ts", "registry.ts", "numeric.ts", "jsx.tsx", "children.tsx", "nested.tsx", "options.tsx", "registeredStyle.tsx", "childrenField.tsx","../../../ui/jsx.d.ts"]
+    "contentMappers": [
+        {"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "@stemjs"}}
+    ],
+    "include": ["stores.ts", "optional.ts", "short.ts","constructor.ts", "enums.ts", "registry.ts", "numeric.ts", "jsx.tsx", "children.tsx", "nested.tsx", "options.tsx", "registeredStyle.tsx", "jsxStyle.tsx", "../../../ui/jsx.d.ts"]
 }

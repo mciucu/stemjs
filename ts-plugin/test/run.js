@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Runs the plugin's tests. Needs a TypeScript it can resolve, so run it from a project that has one:
+// Runs the plugin's tests: what the rewrite makes of the fixture, and the fixture compiled by stem-ts (stem-ts.js, so
+// STEM_TS_REPO names its checkout). Needs a TypeScript it can resolve, the rewrite's parser, so run it from a project that has
+// one, with this folder installed as ts-plugin-registered-styles:
 //     cd web-admin && node ../stem-core/ts-plugin/test/run.js
 
 const loadTypeScript = require("../loadTypeScript");
@@ -8,7 +10,6 @@ const {createChecker} = require("./check");
 const SUITES = [
     ["transform", require("./transform.test")],
     ["compile", require("./compile.test")],
-    ["language service", require("./languageservice.test")],
 ];
 
 const ts = loadTypeScript();

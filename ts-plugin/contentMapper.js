@@ -7,8 +7,9 @@
 // The project names it in its tsconfig, with this folder installed as that package (a file: dependency):
 //   "contentMappers": [{"package": "ts-plugin-registered-styles", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "stemjs"}}]
 
+const path = require("path");
 const loadTypeScript = require("./loadTypeScript");
-const {getAugmentedSource} = require("./transform");
+const {getAugmentedSource, getStemRoot, UI_MODULE} = require("./transform");
 
 const VERBATIM = 0;
 const ATOM = 1;
@@ -25,17 +26,38 @@ function respond(message) {
     process.stdout.write(body);
 }
 
-// The mapper entry's options (stemRoot, as the plugin entry takes it: a compiler that loads no plugins keeps none of an
-// entry's settings), and the JSX runtime that says whether a tag is an instance
-function openProject({projectHandle, options = {}, compilerOptions = {}}) {
-    projects.set(projectHandle, {...options, jsxFactory: compilerOptions.jsxFactory, jsxImportSource: compilerOptions.jsxImportSource, annotateRules: true});
-    return {};
+// Every declaration the rewrite adds imports from stemRoot, so where it doesn't resolve they all type as any, and the
+// compiler's "cannot find module" lands in text that maps nowhere: said of the option instead
+const STEM_ROOT_UNRESOLVED = 99001;
+
+// What stemRoot names, as the project resolves it (its paths and module resolution, the compiler's own form of them, from
+// its config's folder); null where it resolves
+function stemRootProblem(options, compilerOptions, configFileName) {
+    const uiModule = getStemRoot(options) + UI_MODULE;
+    const from = path.join(configFileName ? path.dirname(configFileName) : process.cwd(), "index.ts");
+    if (ts.resolveModuleName(uiModule, from, compilerOptions, ts.sys).resolvedModule) {
+        return null;
+    }
+    return {
+        path: ["stemRoot"],
+        code: STEM_ROOT_UNRESOLVED,
+        messageText: `Stem's content mapper can't find "${uiModule}", so the types it adds are any: set "stemRoot" in its options to where this project imports Stem from.`,
+    };
+}
+
+// The mapper entry's options (stemRoot: a compiler that loads no plugins keeps none of an entry's settings), and the JSX
+// runtime that says whether a tag is an instance
+function openProject({projectHandle, options = {}, compilerOptions = {}, configFileName}) {
+    projects.set(projectHandle, {...options, jsxFactory: compilerOptions.jsxFactory, jsxImportSource: compilerOptions.jsxImportSource, annotatePlaceholders: true});
+    const problem = stemRootProblem(options, compilerOptions, configFileName);
+    return problem ? {optionDiagnostics: [problem]} : {};
 }
 
 // The rewritten text's segments against the source: an edit is a rename of the same length (a field's placeholder, or a
 // lifted @ts-nocheck, replaced whole) or an insertion (shifts), and everything between them is the source as written. A
 // renamed field's own name is its declaration's, in the text added for it: that name maps back to the field (an Alias), so
-// a definition lands on the field and the field's uses are the member's, and the placeholder left in its place maps nowhere
+// a definition lands on the field and the field's uses are the member's, and the placeholder left in its place maps nowhere.
+// The name of an interface added to merge into a class maps back to the class's, so what it declares is said of the class
 function mappingsOf(content, augmented, lifted) {
     const edits = [
         ...augmented.fields.map(field => ({offset: field.sourceStart, length: field.name.length, inserted: 0, kind: null})),
@@ -71,8 +93,8 @@ function mappingsOf(content, augmented, lifted) {
     verbatimTo(content.length);
     // In the added text, after the source's segments, or inside an insertion's (a nested class's interface), where no
     // segment is: the segments are then put in the order of the rewritten text
-    for (const field of augmented.fields) {
-        mappings.push([field.appendedStart, field.name.length, field.sourceStart, field.name.length, ALIAS]);
+    for (const declared of [...augmented.fields, ...augmented.classNames]) {
+        mappings.push([declared.appendedStart, declared.name.length, declared.sourceStart, declared.name.length, ALIAS]);
     }
     return mappings.sort((a, b) => a[0] - b[0]);
 }
@@ -95,7 +117,7 @@ function transform({projectHandle, fileName, content: written}) {
     // liftNoCheck (a mapper entry's option): every @ts-nocheck lifted, for a preview of what a project would report
     const {text: content, lifted} = options.liftNoCheck ? withNoCheckLifted(written) : {text: written, lifted: []};
     const extension = fileName.endsWith(".tsx") ? ".tsx" : ".ts";
-    const augmented = getAugmentedSource(ts, fileName, content, options) || {text: content, fields: [], shifts: []};
+    const augmented = getAugmentedSource(ts, fileName, content, options) || {text: content, fields: [], classNames: [], shifts: []};
     return {text: augmented.text, extension, mappings: mappingsOf(written, augmented, lifted)};
 }
 

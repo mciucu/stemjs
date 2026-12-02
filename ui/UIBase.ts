@@ -395,6 +395,8 @@ export class UIElement<
     static domAttributesMap: DOMAttributesMap = NodeAttributes.defaultAttributesMap;
     static theme?: Theme;
 
+    // TODO: a component's own field named children replaces this list, which redraw() keeps here, and nothing reports it: the
+    //  field's type fits, so TypeScript allows the override (noImplicitOverride would ask `override` of every overriding member)
     children: BaseUIElement[] = [];
     declare options: OptionsType;
     // Written by addListenersFromOptions, one per option it has wired; nothing else reads them

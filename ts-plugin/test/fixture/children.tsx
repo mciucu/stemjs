@@ -1,6 +1,8 @@
 // createElement collects a tag's children into an array however many are written, so an element that mutates
-// them in place declares them as one. TypeScript counts what the tag writes instead, and reports a lone child
-// against an array-typed prop. The plugin states the rule; a child that doesn't belong there still reports.
+// them in place declares them as one. TypeScript counts what the tag writes instead, by React's convention that a
+// lone child is passed as itself, and reports a lone child against an array-typed prop: that holds as TypeScript has
+// it (a component that takes one child declares its children as written, UIChild). A child that doesn't belong there
+// reports too.
 
 import {UI, UIElement, type UIChild} from "../../../ui/UIBase";
 
@@ -27,7 +29,8 @@ declare const pages: UIChild[];
 
 class Album extends UIElement {
     one(): void {
-        // One child is collected into the array the prop holds, the same as any other count
+        // One child is collected into the array the prop holds, but TypeScript checks it against the whole array
+        // @ts-expect-error
         const deck = <Deck><Page/></Deck>;
         deck.add(<Page/>);
     }
@@ -45,7 +48,8 @@ class Album extends UIElement {
     }
 
     text(): void {
-        // Text is a child like any other
+        // So is lone text
+        // @ts-expect-error
         const deck = <Deck>only me</Deck>;
         deck.add(<Page/>);
     }

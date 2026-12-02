@@ -342,6 +342,8 @@ function collectFields(ts, classNode, sourceFile) {
         fields.push({
             name: member.name.text,
             nameStart: member.name.getStart(sourceFile),
+            // Where a type would be written: after the name, or its question mark
+            typeAt: (member.questionToken || member.name).getEnd(),
             specType: isOptional ? specType + " | null" : specType,
             isOptional,
             isAnnotated: Boolean(member.type),
@@ -377,13 +379,6 @@ function makePlaceholder(name, index, hash = 0) {
         }
     }
     return name + "$" + String(hash).padStart(2, "0") + index;
-}
-
-// The names back in a text that speaks of their placeholders (a message, a hover). Whole identifiers, in one pass:
-// a bare placeholder (`$4`) is part of a longer one (`t$495`), which replacing them one at a time would rewrite.
-function restoreFieldNames(fields, text) {
-    const nameOfPlaceholder = new Map(fields.map(field => [field.placeholder, field.name]));
-    return text.replace(/[$\p{ID_Continue}]+/gu, identifier => nameOfPlaceholder.get(identifier) ?? identifier);
 }
 
 // TypeScript types every JSX expression as JSX.Element, whatever the tag, and jsxFactory drives emit
@@ -558,8 +553,9 @@ function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, opt
     return insertions;
 }
 
-// Returns {text, originalLength, fields, insertions} for the augmented file, or null when there's nothing to do.
-// `fields` pairs each renamed member with the declaration that replaced it, for the plugin to map between.
+// Returns {text, originalLength, fields, classNames, shifts} for the augmented file, or null when there's nothing to do.
+// `fields` pairs each renamed member with the declaration that replaced it, and `classNames` each class with the name of an
+// interface merged into it, for the mapper to map between.
 function getAugmentedSource(ts, fileName, text, options = {}) {
     const hasStyleRule = /@\w*(?:styleRule|keyframesRule)/i.test(text);
     const usesThisConstructor = text.includes(THIS_CONSTRUCTOR_STATIC);
@@ -582,7 +578,7 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
     const isModule = ts.isExternalModule(sourceFile);
     const tag = fileTag(fileName);
     const impliedFields = [];
-    const ruleAnnotations = [];
+    const placeholderAnnotations = [];
     let appended = "";
 
     for (const statement of sourceFile.statements) {
@@ -696,8 +692,8 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
         for (const rule of styleRules) {
             // For a checker that maps positions back (a content mapper): the renamed field typed `any`, since the literal it
             // holds is never what the rule reads as, so a subclass redefining the rule with another shape isn't a mismatch
-            if (options.annotateRules) {
-                ruleAnnotations.push({offset: rule.nameStart + rule.name.length, text: ": any"});
+            if (options.annotatePlaceholders) {
+                placeholderAnnotations.push({offset: rule.nameStart + rule.name.length, text: ": any"});
             }
             const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag);
             ruleDeclarations += "    ";
@@ -748,6 +744,11 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
             if (fieldInfo.isAnnotated || interfaceDeclaresMember(ts, sourceFile, className, fieldInfo.name)) {
                 continue;
             }
+            // The placeholder left in its place typed `any`, as it is no more than room for the decorator: without a type it is
+            // an implicit any, which a strict project reports, at a name a content mapper maps nowhere
+            if (options.annotatePlaceholders) {
+                placeholderAnnotations.push({offset: fieldInfo.typeAt, text: ": any"});
+            }
             relocated.push({...fieldInfo, placeholder: makePlaceholder(fieldInfo.name, impliedFields.length + relocated.length + 1, tag)});
         }
 
@@ -786,9 +787,26 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
     const jsxAssertions = hasComponentTag ? collectJsxAssertions(ts, sourceFile) : [];
     if (jsxAssertions.length > 0) {
         appended = JSX_HELPER + "\n" + appended;
+        // The declarations appended so far, every field's, move down with it
+        for (const fieldInfo of impliedFields) {
+            fieldInfo.appendedStart += JSX_HELPER.length + 1;
+        }
+    }
+
+    // Each interface and namespace appended for a class merges into it: its name there stands for the class's, so what it
+    // declares wrong (a styleSheet that is no override of the base's) is said of the class
+    const classNames = [];
+    for (const statement of sourceFile.statements) {
+        if (ts.isClassDeclaration(statement) && statement.name) {
+            const name = statement.name.text;
+            const merged = new RegExp(`(?<=\\b(?:interface|namespace) )${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g");
+            for (const found of appended.matchAll(merged)) {
+                classNames.push({name, sourceStart: statement.name.getStart(sourceFile), appendedStart: found.index});
+            }
+        }
     }
     const insertions = [
-        ...ruleAnnotations,
+        ...placeholderAnnotations,
         ...jsxAssertions,
         ...collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, options, impliedFields, tag),
     ];
@@ -835,42 +853,18 @@ function getAugmentedSource(ts, fileName, text, options = {}) {
         }
         fieldInfo.appendedStart += originalLength + 1; // +1 for the newline that separates the two halves
     }
+    for (const className of classNames) {
+        className.appendedStart += originalLength + 1;
+    }
 
     return {
         text: rewritten + "\n" + appended,
         originalLength,
         fields: impliedFields,
+        classNames,
         // Sorted; each entry says how much the augmented side has grown by that point in the source
         shifts: edits.filter(edit => edit.text.length !== edit.skip).map(edit => ({offset: edit.offset, shiftAfter: edit.shiftAfter})),
     };
 }
 
-// An insertion has no counterpart in the source, so a position landing inside one answers with the point
-// it was inserted at. Insertions never contain a newline, so only columns move, never lines.
-function toSourceOffset(shifts, position) {
-    let previous = 0;
-    for (const {offset, shiftAfter} of shifts || []) {
-        if (position < offset + previous) {
-            return position - previous;
-        }
-        if (position < offset + shiftAfter) {
-            return offset;
-        }
-        previous = shiftAfter;
-    }
-    return position - previous;
-}
-
-// A position at the insertion point itself stays before the text that was inserted there
-function toAugmentedOffset(shifts, position) {
-    let shift = 0;
-    for (const {offset, shiftAfter} of shifts || []) {
-        if (position <= offset) {
-            break;
-        }
-        shift = shiftAfter;
-    }
-    return position + shift;
-}
-
-module.exports = {getAugmentedSource, getRegisteredStyle, getStemRoot, restoreFieldNames, toSourceOffset, toAugmentedOffset, usesStemJsx, UI_MODULE};
+module.exports = {getAugmentedSource, getStemRoot, UI_MODULE};
