@@ -69,9 +69,12 @@ function binaryOf({repo, commit}) {
     return binary;
 }
 
-// Runs a step of a build, its output on stderr (a mapper's stdout is its protocol); what failed says which step
+// Runs a step of a build, its output on stderr (a mapper's stdout is its protocol); what failed says which step. On Windows a
+// command named without its path (npm) is a .cmd, which only a shell runs; one by its path (node's own) is run as it is, since a
+// shell would split it at a space (C:\Program Files)
 function buildStep(command, args, cwd, what) {
-    const result = spawnSync(command, args, {cwd, stdio: ["ignore", process.stderr, process.stderr], shell: process.platform === "win32"});
+    const shell = process.platform === "win32" && !path.isAbsolute(command);
+    const result = spawnSync(command, args, {cwd, stdio: ["ignore", process.stderr, process.stderr], shell});
     if (result.error) {
         throw new Error(`${what}: ${command} couldn't be run (${result.error.message}).`);
     }
