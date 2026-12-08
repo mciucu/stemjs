@@ -10,6 +10,7 @@ import {findPackageJSON} from "module";
 import {dirname, join} from "path";
 import {transformSync} from "oxc-transform";
 import {stemOxcOptions} from "./oxc.js";
+import {keepBareEnumEntries} from "./enumEntries.js";
 
 const COMPILED = /\.(?:[cm]?[jt]sx?|es6?)$/;
 const PACKAGE = /[\\/]node_modules[\\/]/;
@@ -39,7 +40,7 @@ export function stemOxcPlugin(options = {}) {
             if (id.startsWith("\0") || PACKAGE.test(id) || !COMPILED.test(id.split("?")[0])) {
                 return null;
             }
-            const result = transformSync(id, code, oxcOptions);
+            const result = transformSync(id, keepBareEnumEntries(code), oxcOptions);
             if (result.errors.length > 0) {
                 this.error(result.errors.map(error => error.codeframe ?? error.message).join("\n"));
             }
