@@ -134,8 +134,10 @@ class StyleSheet extends Dispatchable {
         const styleElement = StyleElement.create(document.head, {children: [], name});
         let made: StyleSheet | null = null;
         const make = (): StyleSheet => made ??= new this({theme, name, styleElement});
+        // Answered without making the sheet, which is what asking it is for
+        const isBuilt = (): boolean => made !== null;
         return new Proxy(Object.create(this.prototype), {
-            get: (_target, key) => Reflect.get(make(), key),
+            get: (_target, key) => (key === "isBuilt") ? isBuilt : Reflect.get(make(), key),
             set: (_target, key, value) => Reflect.set(make(), key, value),
             has: (_target, key) => Reflect.has(make(), key),
             ownKeys: () => Reflect.ownKeys(make()),
@@ -146,6 +148,11 @@ class StyleSheet extends Dispatchable {
             defineProperty: (_target, key, descriptor) => Reflect.defineProperty(make(), key, descriptor),
             deleteProperty: (_target, key) => Reflect.deleteProperty(make(), key),
         });
+    }
+
+    // Whether the sheet exists yet: only an instance made lazily (createLazily) answers false, until it is first used
+    isBuilt(): boolean {
+        return true;
     }
 
     // Just to have the same pattern as objects or not
@@ -237,7 +244,10 @@ class StyleSheet extends Dispatchable {
     }
 
     update(): void {
+        // No rule made yet, but the constructor already worked out what it assigns them, with the theme as it was then (a sheet
+        // made before the app set its props): recorded again, so the rules made later from it follow the theme
         if (!this._firstUpdate) {
+            refreshWrittenRules(this);
             return;
         }
         this.dispatch("beforeUpdate", this);

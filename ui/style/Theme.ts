@@ -185,7 +185,10 @@ export class Theme extends Dispatchable {
     updateStyleSheets(): void {
         this.dispatch("beforeUpdateStyleSheets");
         for (const styleSheet of this.getAllStyleSheets()) {
-            styleSheet.update();
+            // One not built yet has nothing to update, and is built later with the theme as it is then
+            if (styleSheet.isBuilt()) {
+                styleSheet.update();
+            }
         }
         this.dispatch("afterUpdateStyleSheets");
     }
