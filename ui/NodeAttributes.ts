@@ -406,6 +406,8 @@ NodeAttributes.defaultAttributesMap = new DOMAttributesMap(null, [
     ["placeholder"],
     ["src"],
     ["alt"],
+    ["decoding"],
+    ["start"], // The number an ordered list counts from
     ["height"],
     ["width"],
     ["tabIndex"],
