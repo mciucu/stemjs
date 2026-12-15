@@ -75,7 +75,7 @@ export interface DOMAttributeDescriptor {
 }
 
 // An attribute is named on its own, or paired with the DOM name it differs from
-export type DOMAttributeEntry = string | [string] | [string, DOMAttributeDescriptor];
+export type DOMAttributeEntry = string | readonly [string, DOMAttributeDescriptor?];
 
 // Used to map from option key to a DOM attribute name.
 // Can recursively fall back to a base mapping, to allow extending of a parent class
@@ -85,11 +85,11 @@ export class DOMAttributesMap {
     fallbackMapping: DOMAttributesMap | null;
     allowedPrefixes: string[];
 
-    constructor(fallbackMapping: DOMAttributesMap | null, allowedAttributesArray: DOMAttributeEntry[] = [], allowedPrefixes: string[] = []) {
+    constructor(fallbackMapping: DOMAttributesMap | null, allowedAttributesArray: readonly DOMAttributeEntry[] = [], allowedPrefixes: string[] = []) {
         this.fallbackMapping = fallbackMapping;
 
         for (let attribute of allowedAttributesArray) {
-            if (!Array.isArray(attribute)) {
+            if (isString(attribute)) {
                 attribute = [attribute];
             }
 
@@ -383,8 +383,9 @@ export class NodeAttributes {
     }
 }
 
-// Default node attributes, should be as few of these as possible
-NodeAttributes.defaultAttributesMap = new DOMAttributesMap(null, [
+// Default node attributes, should be as few of these as possible: one is added as it is needed, which the typecheck says, as
+// an element's options take only these of its node's (NodeOptions in UIBase.ts)
+const DEFAULT_ATTRIBUTES = [
     ["id"],
     ["action"],
     ["autofocus", {noValue: true}],
@@ -415,7 +416,10 @@ NodeAttributes.defaultAttributesMap = new DOMAttributesMap(null, [
     ["spellcheck"],
     ["data"],
     //["value"], // Value is intentionally disabled
-], [
+] as const;
+export type DefaultAttributeName = typeof DEFAULT_ATTRIBUTES[number][0];
+
+NodeAttributes.defaultAttributesMap = new DOMAttributesMap(null, DEFAULT_ATTRIBUTES, [
     "data-",
     "aria-",
 ]);

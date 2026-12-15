@@ -8,7 +8,7 @@ import {
     type Nullable, isFunction, type Constructor
 } from "../base/Utils";
 import {CleanupJobs, Dispatchable, OncePerTickRunner, type RemoveHandle} from "../base/Dispatcher";
-import {DOM_NODE_EVENTS, DOMAttributesMap, type DOMNodeEventOptions, NodeAttributes} from "./NodeAttributes";
+import {DOM_NODE_EVENTS, DOMAttributesMap, type DOMNodeEventOptions, type DefaultAttributeName, NodeAttributes} from "./NodeAttributes";
 export type {NodeAttributes};
 import {Theme, type ThemeProps} from "./style/Theme";
 import type {StyleSheet} from "./Style"; // Type-only on purpose: a runtime edge here would close a cycle
@@ -132,8 +132,9 @@ export type OverriddenNodeMembers = "children" | "nodeType" | "style" | "title" 
 // A token list (an iframe's sandbox) is written as its attribute: the tokens in a string
 type WrittenAs<Value> = Value extends DOMTokenList ? string : Value;
 
-// Options land on the node as attributes, so a readonly DOM member can never be one
-export type NodeOptions<NodeType> = Partial<{[Key in Exclude<WritableKeys<NodeType>, OverriddenNodeMembers>]: WrittenAs<NodeType[Key]>}>;
+// Options land on the node as attributes, so a readonly DOM member can never be one, nor one the default map doesn't name,
+// which would be dropped. A class that adds to the map declares what it adds in its own options
+export type NodeOptions<NodeType> = Partial<{[Key in Extract<Exclude<WritableKeys<NodeType>, OverriddenNodeMembers>, DefaultAttributeName>]: WrittenAs<NodeType[Key]>}>;
 
 export type UIOptions<NodeType extends (SVGElement | HTMLElement), ExtraOptions = {}, TagType extends string = HTMLTagType> = NodeOptions<NodeType> & UIElementOptions<TagType> & ExtraOptions;
 
