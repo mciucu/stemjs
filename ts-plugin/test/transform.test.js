@@ -79,6 +79,13 @@ module.exports = (stemTs, check) => {
     // xs still fits a bare `$3`; s doesn't, so its placeholder is longer and recorded as a shift
     check("the placeholders of short names", shortRules.map(field => `${field.placeholder.length > field.name.length}:${/\$\d+$/.test(field.placeholder)}`).join(","), "false:true,true:true");
     check("only the longer one is a shift", styles.result.shifts.length, 1);
+    // The suffix comes from the file's path, so every tag a path can give is tried
+    const manyRules = `export class S extends StyleSheet {\n${Array.from({length: 30}, (_, index) => `    @styleRule\n    ${"abcdef".slice(0, 2 + index % 5)}${String.fromCharCode(97 + index % 26)} = {};\n`).join("")}}\n`;
+    const clashing = Array.from({length: 100}, (_, index) => `/sheet${String(index).padStart(2, "0")}.ts`).filter(name => {
+        const placeholders = getAugmentedSource(stemTs, name, manyRules, OPTIONS).fields.map(field => field.placeholder);
+        return placeholders.length !== 30 || new Set(placeholders).size !== 30;
+    });
+    check("short names of a long sheet never share a placeholder", clashing.join(","), "");
     check("@registerStyle declares the style sheet",
         styles.appended.includes('export interface DashboardTitle {get styleSheet(): import("@stemjs/ui/Style").StyleRules<InstanceType<typeof DashboardTitleStyle>>;}'), true);
     check("a class that declares styleSheet is left alone",

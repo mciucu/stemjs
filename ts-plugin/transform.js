@@ -367,16 +367,19 @@ function fileTag(fileName) {
 
 // A name too short for even the bare `$<counter>` (`xs`, from the tenth member on) gets a longer stand-in, recorded
 // as a shift like a JSX assertion. StyleRules skips a stand-in by matching `${string}$${number}`, so everything after
-// the $ stays decimal.
-function makePlaceholder(name, index, hash = 0) {
-    for (const tagLength of [2, 1, 0]) {
-        const tag = tagLength ? String(hash % Math.pow(10, tagLength)).padStart(tagLength, "0") : "";
-        const suffix = "$" + tag + index;
-        if (name.length >= suffix.length) {
-            return name.slice(0, name.length - suffix.length) + suffix;
-        }
+// the $ stays decimal. Nothing marks where the tag ends and the counter starts (`$113` is 11 then 3, or 1 then 13), so
+// `taken`, the file's stand-ins so far, decides whether one is free.
+function makePlaceholder(name, index, hash, taken) {
+    const longer = name + "$" + String(hash).padStart(2, "0") + index;
+    const candidates = [2, 1, 0].map(tagLength => "$" + String(hash).padStart(2, "0").slice(2 - tagLength) + index)
+        .filter(suffix => name.length >= suffix.length)
+        .map(suffix => name.slice(0, name.length - suffix.length) + suffix);
+    let placeholder = candidates.find(candidate => !taken.has(candidate)) ?? longer;
+    while (taken.has(placeholder)) {
+        placeholder += "0";
     }
-    return name + "$" + String(hash).padStart(2, "0") + index;
+    taken.add(placeholder);
+    return placeholder;
 }
 
 // TypeScript types every JSX expression as JSX.Element, whatever the tag, and jsxFactory drives emit
@@ -506,7 +509,7 @@ function inlineJsxOptionsDeclaration(ts, classNode, sourceFile, uiModule, option
 // renamed to a placeholder and declared here under its real name. The only difference is where the
 // declaration lands, and so how its offset is known - an appended one is measured from the appended region,
 // an inserted one only from where the edit loop writes it, which is what `fields` below is for.
-function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, options, impliedFields, tag) {
+function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, options, impliedFields, tag, taken) {
     const insertions = [];
     const visit = (node) => {
         if (ts.isClassExpression(node)) {
@@ -529,7 +532,7 @@ function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, opt
             const styleRules = collectStyleRules(ts, node, sourceFile).filter(
                 rule => !interfaceDeclaresMember(ts, sourceFile, className, rule.name));
             for (const rule of styleRules) {
-                const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag);
+                const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag, taken);
                 const field = {
                     name: rule.name,
                     placeholder,
@@ -579,6 +582,7 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
     // Only a module can carry a `declare global` block, so a plain script gets no registry entry
     const isModule = ts.isExternalModule(sourceFile);
     const tag = fileTag(fileName);
+    const taken = new Set();
     const impliedFields = [];
     const placeholderAnnotations = [];
     let appended = "";
@@ -632,7 +636,7 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
                 !hasMergedNamespace(ts, sourceFile, className)) {
             let entryDeclarations = "";
             for (const entry of collectEnumEntries(ts, statement, sourceFile)) {
-                const placeholder = makePlaceholder(entry.name, impliedFields.length + 1, tag);
+                const placeholder = makePlaceholder(entry.name, impliedFields.length + 1, tag, taken);
                 entryDeclarations += "    const ";
                 impliedFields.push({
                     name: entry.name,
@@ -697,7 +701,7 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
             if (options.annotatePlaceholders) {
                 placeholderAnnotations.push({offset: rule.nameStart + rule.name.length, text: ": any"});
             }
-            const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag);
+            const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag, taken);
             ruleDeclarations += "    ";
             impliedFields.push({
                 name: rule.name,
@@ -751,7 +755,7 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
             if (options.annotatePlaceholders) {
                 placeholderAnnotations.push({offset: fieldInfo.typeAt, text: ": any"});
             }
-            relocated.push({...fieldInfo, placeholder: makePlaceholder(fieldInfo.name, impliedFields.length + relocated.length + 1, tag)});
+            relocated.push({...fieldInfo, placeholder: makePlaceholder(fieldInfo.name, impliedFields.length + relocated.length + 1, tag, taken)});
         }
 
         const omitArgument = omittedRawIds.length > 0 ? `, ${omittedRawIds.join(" | ")}` : "";
@@ -810,7 +814,7 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
     const insertions = [
         ...placeholderAnnotations,
         ...jsxAssertions,
-        ...collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, options, impliedFields, tag),
+        ...collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, options, impliedFields, tag, taken),
     ];
     if (appended === "" && insertions.length === 0) {
         return null;
