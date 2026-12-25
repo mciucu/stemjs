@@ -22,22 +22,25 @@ export function formatPercentFromRatio(a: number | null | undefined, b: number, 
     return formatPercent(ratioToPercent(a, b), numDigits);
 }
 
+// A size in three digits: "512 B", "1.50 KB", "11.3 MB", "163 MB" (four only from 1000 to 1023 of a unit)
 export function formatBytes(bytes: number | string | null | undefined): string {
     const UNIT_SYMBOL = ["B", "KB", "MB", "GB", "TB", "PB"];
     if (bytes == null) {
         return "-";
     }
-    if (bytes === 0) {
-        return "0 " + UNIT_SYMBOL[0];
+    let amount = parseInt(bytes as string, 10);
+    let unitIndex = 0;
+    // Compared as rounded, so what would read "1024 KB" reads "1.00 MB"
+    while (Math.round(amount) >= 1024 && unitIndex < UNIT_SYMBOL.length - 1) {
+        amount /= 1024;
+        unitIndex += 1;
     }
-    bytes = parseInt(bytes as string, 10);
-    const unitIndex = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNIT_SYMBOL.length - 1);
     if (unitIndex === 0) {
-        return bytes + " " + UNIT_SYMBOL[unitIndex];
+        return amount + " " + UNIT_SYMBOL[unitIndex];
     }
-    const amountInUnits = (bytes / Math.pow(1024, unitIndex));
-    const decimalDigits = (amountInUnits < 10) ? 2 : 1;
-    return amountInUnits.toFixed(decimalDigits) + " " + UNIT_SYMBOL[unitIndex];
+    // From 9.995 and 99.95, as they round to "10.0" and "100"
+    const decimalDigits = amount < 9.995 ? 2 : amount < 99.95 ? 1 : 0;
+    return amount.toFixed(decimalDigits) + " " + UNIT_SYMBOL[unitIndex];
 }
 
 export function formatError(error: any): string {
