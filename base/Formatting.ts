@@ -22,7 +22,7 @@ export function formatPercentFromRatio(a: number | null | undefined, b: number, 
     return formatPercent(ratioToPercent(a, b), numDigits);
 }
 
-// A size in three digits: "512 B", "1.50 KB", "11.3 MB", "163 MB" (four only from 1000 to 1023 of a unit)
+// A size in three digits, like Windows Explorer but rounded rather than cut: "1.50 KB", "11.3 MB", "163 MB", "0.98 GB". Under 1 KB it's exact ("1023 B")
 export function formatBytes(bytes: number | string | null | undefined): string {
     const UNIT_SYMBOL = ["B", "KB", "MB", "GB", "TB", "PB"];
     if (bytes == null) {
@@ -30,15 +30,15 @@ export function formatBytes(bytes: number | string | null | undefined): string {
     }
     let amount = parseInt(bytes as string, 10);
     let unitIndex = 0;
-    // Compared as rounded, so what would read "1024 KB" reads "1.00 MB"
-    while (Math.round(amount) >= 1024 && unitIndex < UNIT_SYMBOL.length - 1) {
+    // 1000 would take a fourth digit, so it goes to the next unit
+    while (unitIndex < UNIT_SYMBOL.length - 1 && (unitIndex === 0 ? amount >= 1024 : Math.round(amount) >= 1000)) {
         amount /= 1024;
         unitIndex += 1;
     }
     if (unitIndex === 0) {
         return amount + " " + UNIT_SYMBOL[unitIndex];
     }
-    // From 9.995 and 99.95, as they round to "10.0" and "100"
+    // 9.995 rounds to "10.0", 99.95 to "100"
     const decimalDigits = amount < 9.995 ? 2 : amount < 99.95 ? 1 : 0;
     return amount.toFixed(decimalDigits) + " " + UNIT_SYMBOL[unitIndex];
 }
