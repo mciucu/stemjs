@@ -7,7 +7,7 @@ import {type PartialOptions, type UIResolvedChild} from "./UIBase";
 
 export interface StyleSheetOptions {
     parent: HTMLElement;
-    theme?: Theme;
+    theme: Theme;
     name?: string;
     delayedMount?: boolean;
     // The element made for the sheet ahead of its construction, where getInstance was asked (createLazily)
@@ -220,10 +220,7 @@ class StyleSheet extends Dispatchable {
 
         let element = new DynamicStyleElement(elementOptions);
         this.elements.add(element);
-        let styleInstances = element.render();
-        for (let styleInstance of styleInstances) {
-            this.styleElement!.appendChild(styleInstance);
-        }
+        this.styleElement!.appendChildren(element.render());
         return element;
     }
 

@@ -124,7 +124,7 @@ function styleRuleWithOptions(...optionsArgs: StyleRuleOptions[]): FakedDecorato
                     if (!parentRecord) {
                         throw new Error(`${target.constructor.name}.${String(key)} inherits a rule its parent doesn't declare`);
                     }
-                    style = deepCopy({}, parentRecord.styleFor(sheet), style);
+                    style = deepCopy<StyleRuleObject>({}, parentRecord.styleFor(sheet), style);
                 }
                 style[PREFERRED_CLASS_NAME_KEY] = getPreferredClassName(target, key);
                 return style;

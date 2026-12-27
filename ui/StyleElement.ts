@@ -1,4 +1,4 @@
-import {TextUIElement, UI, type UIChild} from "./UIBase";
+import {type BaseUIElement, TextUIElement, UI} from "./UIBase";
 import {dashCase, isFunction, isNumber, isString} from "../base/Utils";
 import {NodeAttributes, styleValueWithUnit} from "./NodeAttributes";
 
@@ -165,6 +165,24 @@ export class StyleElement<ExtraOptions = {}> extends UI.Primitive("style")<Extra
             attr.setAttribute("name", this.options.name);
         }
         return attr;
+    }
+
+    // In the document, the page reads a style element's whole text again at each node put in it, so many of them cost by the
+    // square of their number: they go in while the element is out of it, and are read once
+    appendChildren(children: BaseUIElement[]): void {
+        const node = this.node!;
+        const parent = children.length > 1 ? node.parentNode : null;
+        const next = node.nextSibling;
+        if (parent) {
+            node.remove();
+        }
+        try {
+            for (const child of children) {
+                this.appendChild(child);
+            }
+        } finally {
+            parent?.insertBefore(node, next);
+        }
     }
 }
 
