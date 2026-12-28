@@ -69,6 +69,9 @@ export class Theme extends Dispatchable {
     styleSheetInstances = new Map<typeof StyleSheet, StyleSheet>(); // map from StyleSheet class to instance
     // The style sheets made again at most every 50 ms, however many changes ask for it
     readonly updateThrottled = new RateLimiter(() => this.updateStyleSheets(), {throttle: 50});
+    // Whether a window sized makes them again, for rules that read its size. An app whose sheets don't turns it off: every rule of
+    // every sheet would be worked out for nothing at each step of the window's edge dragged
+    followsWindowSize = true;
     name: string;
     baseTheme: Theme | null;
     properties: WrittenThemeProps;
@@ -108,11 +111,6 @@ export class Theme extends Dispatchable {
         }) as ThemeProps;
 
         this.styleSheetSymbol = Symbol(this.name + "StyleSheet");
-
-        // A theme can be made where there is no window (a test, a process that only reads its props), and has no resize to follow there
-        if (typeof window !== "undefined") {
-            window.addEventListener("resize", () => this.updateThrottled.schedule());
-        }
     }
 
     // Create a new Theme, based on the current one
@@ -176,6 +174,11 @@ export class Theme extends Dispatchable {
     getStyleSheetInstance<T extends typeof StyleSheet>(Cls: T): InstanceType<T> {
         let instance = this.styleSheetInstances.get(Cls);
         if (!instance) {
+            // Followed from its first sheet on: a theme made only for its props to be read (with or without a window) follows nothing,
+            // so nothing keeps it
+            if (!this.styleSheetInstances.size && typeof window !== "undefined") {
+                window.addEventListener("resize", () => this.followsWindowSize && this.updateThrottled.schedule());
+            }
             instance = Cls.createLazily(this) as InstanceType<T>;
             this.styleSheetInstances.set(Cls, instance);
         }

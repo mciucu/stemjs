@@ -364,6 +364,10 @@ export class OncePerTickRunner {
     clear(obj: object): void {
         this.throttle.delete(obj);
     }
+
+    isEnqueued(obj: object): boolean {
+        return this.throttle.has(obj);
+    }
 }
 
 export class CleanupJobs {
