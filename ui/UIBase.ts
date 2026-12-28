@@ -241,8 +241,20 @@ function resolveChildElement(child: UIResolvedChild, parent: BaseUIElement): Bas
     return element;
 }
 
+// A child given as what it is already: the one its parent has under this key, neither given options nor redrawn, only kept in
+// its place. For a long list of which little changes. draw makes it where the parent has none
+export class KeptChild implements UIRenderable {
+    constructor(readonly key: string | number, private readonly draw: () => BaseUIElement) {}
+
+    toUI(): BaseUIElement {
+        return this.draw();
+    }
+}
+
 export abstract class BaseUIElement<NodeType extends ChildNode = SVGElement | HTMLElement | Text> extends Dispatchable {
     declare node?: NodeType;
+    // For an element that getHostNode draws in another node than its parent's: the comment left where its node would have been
+    declare standIn?: Comment; // TODO @Mihai still not convinced of this, just for a while now
     declare parent?: UIElement;
     declare options?: UIElementOptions<string>; // Tag-agnostic: an SVG element answers with its own tag set
     declare context?: UIContext;
@@ -284,6 +296,10 @@ export abstract class BaseUIElement<NodeType extends ChildNode = SVGElement | HT
         redrawPerTickRunner.clear(this);
     }
 
+    hasEnqueuedRedraw(): boolean {
+        return redrawPerTickRunner.isEnqueued(this);
+    }
+
     // Asked of an element that is redrawn, after it received new options: if it should redraw compared to old options?
     needsRedraw(_prevOptions: this["options"]): boolean {
         return true;
@@ -295,6 +311,11 @@ export abstract class BaseUIElement<NodeType extends ChildNode = SVGElement | HT
     onUnmount(): void {}
 
     abstract getNodeType(): string | number;
+
+    // What keeps this element's place among its parent's child nodes, which is what a parent orders its children by
+    getPlaceNode(): ChildNode | undefined {
+        return this.standIn ?? this.node;
+    }
 
     abstract mount(parent: UIElement<any, any, any> | HTMLElement, nextSibling?: Node | null): void;
 
@@ -311,6 +332,8 @@ export abstract class BaseUIElement<NodeType extends ChildNode = SVGElement | HT
         this.removeRef();
         this.node?.remove();
         delete this.node; // Clear for gc
+        this.standIn?.remove();
+        delete this.standIn;
     }
 }
 
@@ -583,10 +606,16 @@ export class UIElement<
         // Needed to keep focus when a list drops rows above the focused one, among other things.
         // Left in until the end, they can sit before the kept children, so every kept child gets moved in the DOM.
         const removed = new Set<BaseUIElement>();
+        const kept = new Set<BaseUIElement>();
         if (childrenKeyMap?.size) {
             const newKeys = new Set<string | number>();
             for (let i = 0; i < newChildren.length; i++) {
-                newChildren[i] = resolveChildElement(newChildren[i], this);
+                const child = newChildren[i];
+                const existing = child instanceof KeptChild ? childrenKeyMap.get(child.key) : undefined;
+                if (existing) {
+                    kept.add(existing);
+                }
+                newChildren[i] = existing ?? resolveChildElement(child, this);
                 newKeys.add(getChildKey(newChildren, i, newChildren[i] as BaseUIElement));
             }
             // An element given again under another key is still a child: only the loop moves it
@@ -604,7 +633,7 @@ export class UIElement<
 
         for (let i = 0; i < newChildren.length; i++) {
             let newChild = resolveChildElement(newChildren[i], this);
-            let prevChildNode = prevChild ? prevChild.node : null;
+            let prevChildNode = prevChild ? prevChild.getPlaceNode() : null;
             let currentChildNode = (prevChildNode) ? prevChildNode.nextSibling : domNode.firstChild;
 
             // Written back, since cleanChildren may have answered with the caller's own array and the
@@ -624,11 +653,12 @@ export class UIElement<
                     if (newChild.needsRedraw(previousOptions)) {
                         newChild.redraw();
                     }
-                } else {
+                } else if (!kept.has(newChild)) {
                     newChild.redraw();
                 }
-                if (newChild.node !== currentChildNode) {
-                    domNode.insertBefore(newChild.node!, currentChildNode);
+                const placeNode = newChild.getPlaceNode()!;
+                if (placeNode !== currentChildNode) {
+                    domNode.insertBefore(placeNode, currentChildNode);
                 }
             } else {
                 // Getting here means we are not replacing anything, should just render
@@ -814,6 +844,11 @@ export class UIElement<
         this.createNode();
         this.redraw();
 
+        const hostNode = this.getHostNode();
+        if (hostNode) {
+            this.standIn = document.createComment("");
+            hostNode.appendChild(this.node!);
+        }
         parent.insertChildNodeBefore(this, nextSiblingNode || null);
 
         this.addListenersFromOptions();
@@ -842,7 +877,7 @@ export class UIElement<
         this.options.children = this.options.children || [];
         this.options.children.splice(position, 0, child);
 
-        const nextChildNode = position + 1 < this.options.children.length ? this.children[position + 1].node : null;
+        const nextChildNode = position + 1 < this.options.children.length ? this.children[position + 1].getPlaceNode() : null;
 
         (child as UIElement).mount(this, nextChildNode);
 
@@ -886,7 +921,20 @@ export class UIElement<
     }
 
     insertChildNodeBefore(childElement: BaseUIElement, nextSiblingNode: Node | null): void {
-        this.node!.insertBefore(childElement.node!, nextSiblingNode);
+        this.node!.insertBefore(childElement.getPlaceNode()!, nextSiblingNode);
+    }
+
+    // The node this element is drawn in when that isn't its parent's, asked once, as its node is made; null for its
+    // parent's. Its node goes last in the host, and a comment keeps its place among its parent's child nodes, so the
+    // parent orders its children as ever and never moves the node. It stays its parent's child in everything else: its
+    // options and context come from there, and it goes when the parent drops it. So nothing of where the parent is drawn
+    // reaches it (an ancestor's overflow, transform or stacking order, a :hover or :focus-within), and what happens in
+    // it doesn't bubble to the parent's node.
+    // The host is some node that outlives the element. It may be a Stem element's own: a redraw places its children
+    // before what it finds there. A parent that places its children's nodes itself (Switcher) takes no such child, and
+    // one can't be erased from its parent and kept (eraseChild without destroy).
+    getHostNode(): Node | null {
+        return null;
     }
 
     // TODO: should be renamed emptyNode()
