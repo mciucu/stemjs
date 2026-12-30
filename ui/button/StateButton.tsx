@@ -11,7 +11,7 @@ export interface StatusOption {
 // Partial, because render fills the label and the icon in from whichever status is current
 export type StateButtonOptions = ButtonOptions & Partial<StatusOption> & {
     state?: ActionStatusType;
-    statusOptions?: (string | StatusOption)[];
+    statusOptions: (string | StatusOption)[]; // One a status, in ActionStatus' order: render draws the current one's
 };
 
 export class StateButton<ExtraOptions = {}> extends Button<StateButtonOptions & ExtraOptions> {
@@ -20,7 +20,6 @@ export class StateButton<ExtraOptions = {}> extends Button<StateButtonOptions & 
 
         super.setOptions(options);
 
-        this.options.statusOptions = this.options.statusOptions || [];
         for (let i = 0; i < 4; i += 1) {
             if (typeof this.options.statusOptions[i] === "string") {
                 const statusLabel = this.options.statusOptions[i] as string;
@@ -46,7 +45,7 @@ export class StateButton<ExtraOptions = {}> extends Button<StateButtonOptions & 
     }
 
     render(): UIChild {
-        const stateOptions = this.options.statusOptions![this.options.state! - 1] as StatusOption;
+        const stateOptions = this.options.statusOptions[this.options.state! - 1] as StatusOption;
 
         this.options.label = stateOptions.label;
         this.options.faIcon = stateOptions.faIcon;

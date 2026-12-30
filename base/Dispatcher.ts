@@ -229,9 +229,12 @@ export class Dispatchable {
     }
 
     attachTimeout(callback: () => void, timeout: number = 0): TimeoutHandler {
-        // TODO when the timeout executes, it doesn't get cleared from the cleanup jobs and would leak
-        const timeoutId = setTimeout(callback, timeout);
-        this.addCleanupJob(() => clearTimeout(timeoutId));
+        const handle = {remove: () => clearTimeout(timeoutId)};
+        const timeoutId = setTimeout(() => {
+            this.detachListener(handle); // Once it ran there is nothing to clean up, and the jobs would only pile up
+            callback();
+        }, timeout);
+        this.addCleanupJob(handle);
         return timeoutId;
     }
 
@@ -242,8 +245,12 @@ export class Dispatchable {
     }
 
     attachAnimationFrame(callback: (time: number) => void): TimeoutHandler | number {
-        const animationId = requestAnimationFrame(callback);
-        this.addCleanupJob(() => cancelAnimationFrame(animationId));
+        const handle = {remove: () => cancelAnimationFrame(animationId)};
+        const animationId = requestAnimationFrame(time => {
+            this.detachListener(handle); // As in attachTimeout
+            callback(time);
+        });
+        this.addCleanupJob(handle);
         return animationId;
     }
 

@@ -258,16 +258,13 @@ export class NodeAttributes {
         }
     }
 
+    // One name an entry, as classList.add takes them: a rule set stringifies to several
     static getClassArray(classes: ClassNameArgument | ClassNameArgument[]): string[] {
-        if (!classes) {
-            return [];
-        }
         if (Array.isArray(classes)) {
-            // Split each entry too: a rule set stringifies to several names, and classList.add takes one
-            return classes.flatMap(x => String(x).trim().split(" "));
-        } else {
-            return String(classes).trim().split(" ");
+            return classes.flatMap(x => this.getClassArray(x));
         }
+        // Split by whitespace
+        return classes ? String(classes).match(/\S+/g) ?? [] : [];
     }
 
     getClassNameSet(): ClassNameSet {

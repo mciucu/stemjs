@@ -21,7 +21,7 @@ export class SortedSetUnitTests {
                 return true;
             }
             const comparator = set.getComparator();
-            if ((node.left && comparator(node.key, node.left.key) === -1) || (node.right && comparator(node.key, node.right.key) === 1)) {
+            if ((node.left && comparator(node.key, node.left.key) < 0) || (node.right && comparator(node.key, node.right.key) > 0)) {
                 console.error("BST property not maintained for node", node);
                 return false;
             }

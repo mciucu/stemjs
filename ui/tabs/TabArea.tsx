@@ -228,6 +228,11 @@ class TabArea extends UI.Element<TabAreaOptions> {
         this.attachListener(this.activeTabDispatcher, (panel: UIElement) => {
             this.onSetActive(panel);
         });
+        // The titles mounted first, so the active one's panel was announced before anyone listened
+        const activePanel = this.getActive() as UIElement | undefined;
+        if (activePanel && activePanel !== this.switcher.children[0]) {
+            this.onSetActive(activePanel);
+        }
 
         this.addListener("resize", () => {
             this.switcher.dispatch("resize");

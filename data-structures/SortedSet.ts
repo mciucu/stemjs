@@ -148,10 +148,10 @@ class SortedSetNode<T, K> {
                 return this.rotateLeft().delete(value, key, comparator);
             }
         }
-        if (comp === -1) {
+        if (comp < 0) {
             [removedNode, newRoot] = this.left!.delete(value, key, comparator);
             this.left = newRoot;
-        } else if (comp === 1) {
+        } else {
             [removedNode, newRoot] = this.right!.delete(value, key, comparator);
             this.right = newRoot;
         }
@@ -184,7 +184,7 @@ class SortedSetNode<T, K> {
         if (comp === 0) {
             return this.leftSize();
         }
-        if (comp === -1) {
+        if (comp < 0) {
             return this.left!.getIndex(value, key, comparator);
         }
         return this.leftSize() + 1 + this.right!.getIndex(value, key, comparator);
@@ -249,8 +249,9 @@ export class SortedSet<T, K = T> {
     }
 
     setComparator(cmp: ComparatorFunction<K>): void {
+        const pairs = Array.from(this.entries(), ([key, value]): [T, K] => [value, key]);
         this.comparator = cmp;
-        this.init(this.toArray());
+        this.init(pairs);
     }
 
     getComparator(): ComparatorFunction<K> {
@@ -264,6 +265,7 @@ export class SortedSet<T, K = T> {
         return (a < b) ? -1 : 1;
     }
 
+    // Null when it isn't added: the value is there already, or another one has a key the comparator calls equal
     add(value: T, key: K = value as any): SortedSetNode<T, K> | null {
         if (this.has(value)) {
             return null;
@@ -275,7 +277,9 @@ export class SortedSet<T, K = T> {
             return this.rootNode;
         }
         const [node, newRoot] = this.rootNode.add(value, key, this.comparator);
-        this.nodeMap.set(value, node!);
+        if (node) {
+            this.nodeMap.set(value, node);
+        }
         this.rootNode = newRoot;
         return node;
     }
@@ -289,11 +293,12 @@ export class SortedSet<T, K = T> {
     }
 
     // Remove the passed value from the SortedSet
-    delete(value: T, key: K = value as any): SortedSetNode<T, K> | null {
-        if (!this.has(value)) {
+    delete(value: T): SortedSetNode<T, K> | null {
+        const existing = this.getNodeByValue(value);
+        if (!existing) {
             return null;
         }
-        const [node, newRoot] = this.rootNode!.delete(value, key, this.comparator);
+        const [node, newRoot] = this.rootNode!.delete(value, existing.key, this.comparator);
         this.rootNode = newRoot;
         this.nodeMap.delete(value);
         return node;
@@ -303,11 +308,12 @@ export class SortedSet<T, K = T> {
         this.init([]);
     }
 
-    getIndex(value: T, key: K = value as any): number {
-        if (!this.has(value)) {
+    getIndex(value: T): number {
+        const existing = this.getNodeByValue(value);
+        if (!existing) {
             return -1;
         }
-        return this.rootNode!.getIndex(value, key, this.comparator);
+        return this.rootNode!.getIndex(value, existing.key, this.comparator);
     }
 
     // Return the index-th value in order by priority
@@ -319,11 +325,11 @@ export class SortedSet<T, K = T> {
     }
 
     min(): T | null {
-        return this.rootNode?.min().value || null;
+        return this.rootNode?.min().value ?? null;
     }
 
     max(): T | null {
-        return this.rootNode?.max().value || null;
+        return this.rootNode?.max().value ?? null;
     }
 
     // Return iterator over [key, value]
@@ -351,8 +357,8 @@ export class SortedSet<T, K = T> {
         return this.toArray().toString();
     }
 
-    remove(value: T, key: K = value as any): SortedSetNode<T, K> | null {
-        return this.delete(value, key);
+    remove(value: T): SortedSetNode<T, K> | null {
+        return this.delete(value);
     }
 
     [Symbol.iterator](): IterableIterator<T> {

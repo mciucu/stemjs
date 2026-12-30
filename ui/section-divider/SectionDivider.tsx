@@ -235,7 +235,7 @@ export class SectionDivider<ExtraOptions extends SectionDividerOptions = Section
         }
 
         child.show();
-        let childSize = this.uncollapsedSizes.get(child);
+        const childSize = this.uncollapsedSizes.get(child) ?? parentSize / this.panels.length; // None if it started hidden
 
         for (let panel of this.panels) {
             if (this.getDimension(panel) && !panel.options.fixed) {

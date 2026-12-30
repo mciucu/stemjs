@@ -74,7 +74,6 @@ export class ScrollableMixin<ExtraOptions extends ScrollableOptions = Scrollable
             this.removeExcessTop();
         }
         this.appendChild(element);
-        this.appendChild(element);
     }
 
     saveScrollPosition() {

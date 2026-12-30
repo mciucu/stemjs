@@ -92,62 +92,6 @@ export class StringStream {
         return this.string.substring(wordStart, this.pointer);
     }
 
-    number(skipWhitespace: boolean = true): number {
-        if (skipWhitespace) {
-            this.whitespace();
-        }
-
-        const nanString = "NaN";
-        if (this.startsWith(nanString)) {
-            this.advance(nanString.length);
-            return NaN;
-        }
-
-        let sign = "+";
-        if (this.at(0) === "-" || this.at(0) === "+") {
-            sign = this.char();
-        }
-
-        const infinityString = "Infinity";
-        if (this.startsWith(infinityString)) {
-            this.advance(infinityString.length);
-            return sign === "+" ? Infinity : -Infinity;
-        }
-
-        const isDigit = (char: string) => {
-            return (char >= "0" || char <= "9");
-        };
-
-        if (this.at(0) === "0" && (this.at(1) === "X" || this.at(1) === "x")) {
-            // hexadecimal number
-            this.advance(2);
-
-            const isHexDigit = (char: string) => {
-                return isDigit(char) || (char >= "A" && char <= "F") ||(char >= "a" && char <= "f");
-            };
-
-            const numberStart = this.pointer;
-            while (!this.done() && isHexDigit(this.at(0))) {
-                this.pointer += 1;
-            }
-
-            return parseInt(sign + this.string.substring(numberStart), 16);
-        }
-
-        const numberStart = this.pointer;
-        while (!this.done() && isDigit(this.at(1))) {
-            this.pointer += 1;
-            if (this.peek() === ".") {
-                this.advance(1);
-                while (!this.done() && isDigit(this.at(1))) {
-                    this.pointer += 1;
-                }
-                break;
-            }
-        }
-        return parseFloat(sign + this.string.substring(numberStart, this.pointer));
-    }
-
     // Gets everything up to delimiter, usually end of line, limited to maxLength
     line(delimiter: RegExp | string = /\r*\n/, maxLength: number = Infinity): string {
         if (delimiter instanceof RegExp) {
@@ -240,7 +184,7 @@ function kmp(input: string): number[] {
 
     for (let i = 1; i < input.length; i += 1) {
         while (prefixLength > 0 && input[i] !== input[prefixLength]) {
-            prefixLength = prefix[prefixLength];
+            prefixLength = prefix[prefixLength - 1];
         }
 
         if (input[i] === input[prefixLength]) {
@@ -1115,7 +1059,7 @@ class MarkupParser {
 
         stream.char(); // skip the '<'
 
-        const result: MarkupElement = {tag: stream.word()};
+        const result: MarkupElement = {tag: stream.word(/[^\s\/>]/)}; // <Tag/> ends its name too
         stream.whitespace();
 
         Object.assign(result, this.parseOptions(stream, delimiter));
@@ -1147,7 +1091,9 @@ class MarkupParser {
             stream.whitespace();
 
             if (optionsEnd && stream.search(optionsEnd) === 0) {
-                options[optionName] = true;
+                if (optionName) {
+                    options[optionName] = true;
+                }
                 break;
             }
             if (!optionName) {

@@ -262,8 +262,8 @@ class NavSection extends UI.Primitive("ul")<NavSectionOptions> {
 class NavAnchoredNotifications extends NavSection {
     declare switcher?: Switcher;
     declare activeChild?: UIElement;
-    // Kept so hide() can pass the same callback back to removeEventListener
-    declare bodyListener?: () => void;
+    // One for the element's life, so showing twice adds nothing that hide() doesn't take away
+    readonly bodyListener = () => this.hide();
 
     extraNodeAttributes(attr: NodeAttributes) {
         super.extraNodeAttributes(attr);
@@ -296,7 +296,6 @@ class NavAnchoredNotifications extends NavSection {
         this.activeChild = child;
         this.switcher.removeClass("hidden");
         this.switcher.setActive(content);
-        this.bodyListener = () => this.hide();
         document.body.addEventListener("click", this.bodyListener);
     }
 
@@ -318,6 +317,8 @@ class NavAnchoredNotifications extends NavSection {
         this.switcher.addClickListener((event) => {
             event.stopPropagation();
         });
+
+        this.addCleanupJob(() => document.body.removeEventListener("click", this.bodyListener));
     }
 }
 

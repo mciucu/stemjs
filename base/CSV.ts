@@ -39,12 +39,8 @@ export class CSVBuilder<BaseType> {
     }
 
     static escapeEntry(value: unknown): string {
-        let str = String(value);
-        if (str.includes(",")) {
-            // TODO: this doesn't support \n or \r in the string
-            str = '"' + str.replace('"', '""') + '"';
-        }
-        return str;
+        const str = String(value);
+        return /[",\r\n]/.test(str) ? '"' + str.replaceAll('"', '""') + '"' : str;
     }
 
     getHeaderLine(): string {

@@ -70,7 +70,7 @@ export class Switcher extends UIElement<SwitcherOptions> {
             if (existingChild === newChild) {
                 continue;
             }
-            const wasActive = (existingChild === this.activeChild);
+            const wasActive = existingChild != null && existingChild === this.activeChild; // Neither is there before a first setActive
             if (existingChild && newChild.canOverwrite(existingChild)) {
                 newChildren[i] = newChild = this.overwriteChild(existingChild, newChild);
             }

@@ -57,8 +57,7 @@ export type NodeListenerOptions = [(boolean | AddEventListenerOptions)?];
 export type RefLinkOptions = {
     // Only ever assigned into by applyRef, so anything indexable qualifies
     parent: Dispatchable | unknown[] | Record<string, unknown>;
-    name?: string | number;
-    key?: string;
+    name: string | number;
 };
 
 
@@ -268,7 +267,7 @@ export abstract class BaseUIElement<NodeType extends ChildNode = SVGElement | HT
         // createElement resolves a string ref against the render stack before options are ever read
         if (this.options?.ref) {
             const obj = this.options.ref.parent;
-            const name = this.options.ref.name ?? this.options.ref.key; // TODO: should be key
+            const name = this.options.ref.name;
             obj[name] = this;
         }
 

@@ -56,11 +56,12 @@ export class ColumnHandler<BaseType, ResultType = unknown> implements ColumnOpti
         return Boolean((column as ColumnOptions<any>)?.isToggleColumn);
     }
 
-    // If an entry already as a ColumnHandler, it's left as-is
+    // An entry that is already a ColumnHandler is kept, and only given its position if it has none
     static mapColumns<BaseType>(columns: ColumnLike<BaseType>[]): ColumnHandler<BaseType>[] {
         const filteredColumns = columns.filter(isNotNullOrFalse);
         return filteredColumns.map((column, index) => {
             if (column instanceof ColumnHandler) {
+                column.index ??= index;
                 return column;
             }
             return new ColumnHandler(column, index);

@@ -85,12 +85,12 @@ export class FlatTabTitleArea extends TabTitleArea<FlatTabTitleOptions> {
         }
 
         // Animate the bar.
-        setTimeout(() => {
+        this.attachTimeout(() => {
             this.bar.addClass(this.styleSheet.activeBarAnimated);
             this.setActiveBar(activeTab);
         });
 
-        setTimeout(() => {
+        this.attachTimeout(() => {
             // Sometimes, another tab has been clicked between the start and end of an animation, so remove the
             // active class on that tab, just in case.
             if (this.activeTab) {

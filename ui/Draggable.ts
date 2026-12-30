@@ -14,6 +14,7 @@ interface DragListenerWrapper extends DragListeners {
     onWrapperStart?: (event: Event) => void;
     onWrapperDrag?: (event: Event) => void;
     onWrapperEnd?: (event: Event) => void;
+    stopDrag?: () => void;
 }
 
 type ClickCallback = () => void;
@@ -80,15 +81,11 @@ export const Draggable = <T extends new (...args: any[]) => DraggableHost>(BaseC
         }
     }
 
-    createDragGenericListenerWrapper(listeners: DragListeners, dragEventType: string): DragListenerWrapper {
+    // The body is listened to only while a drag is on, so an element destroyed between two leaves nothing on it
+    createDragGenericListenerWrapper(listeners: DragListeners, dragEventType: string, endEventType: string): DragListenerWrapper {
         let listenerWrapper: DragListenerWrapper = {...listeners};
-        let dragStarted = false;
 
         listenerWrapper.onWrapperDrag = (event: Event): void => {
-            if (!dragStarted) {
-                return;
-            }
-
             const eventX = Device.getEventX(event) || 0;
             const eventY = Device.getEventY(event) || 0;
 
@@ -102,8 +99,6 @@ export const Draggable = <T extends new (...args: any[]) => DraggableHost>(BaseC
         };
 
         listenerWrapper.onWrapperStart = (event: Event): void => {
-            dragStarted = true;
-
             listenerWrapper._lastX = Device.getEventX(event);
             listenerWrapper._lastY = Device.getEventY(event);
 
@@ -113,29 +108,30 @@ export const Draggable = <T extends new (...args: any[]) => DraggableHost>(BaseC
 
             // TODO: Replace with our body
             document.body.addEventListener(dragEventType, listenerWrapper.onWrapperDrag);
+            document.body.addEventListener(endEventType, listenerWrapper.onWrapperEnd);
+        };
+
+        listenerWrapper.stopDrag = (): void => {
+            // TODO: Replace with our body
+            document.body.removeEventListener(dragEventType, listenerWrapper.onWrapperDrag);
+            document.body.removeEventListener(endEventType, listenerWrapper.onWrapperEnd);
         };
 
         listenerWrapper.onWrapperEnd = (event: Event): void => {
-            if (dragStarted) {
-                if (listeners.onEnd) {
-                    listeners.onEnd(event);
-                }
+            listenerWrapper.stopDrag();
+            if (listeners.onEnd) {
+                listeners.onEnd(event);
             }
-
-            dragStarted = false;
-
-            // TODO: Replace with our body
-            document.body.removeEventListener(dragEventType, listenerWrapper.onWrapperDrag);
         };
         return listenerWrapper;
     }
 
     createDragListenerWrapper(listeners: DragListeners): DragListenerWrapper {
-        return this.createDragGenericListenerWrapper(listeners, "mousemove");
+        return this.createDragGenericListenerWrapper(listeners, "mousemove", "mouseup");
     }
 
     createTouchDragListenerWrapper(listeners: DragListeners): DragListenerWrapper {
-        return this.createDragGenericListenerWrapper(listeners, "touchmove");
+        return this.createDragGenericListenerWrapper(listeners, "touchmove", "touchend");
     }
 
     addDragListener(listeners: DragListeners): void {
@@ -144,12 +140,6 @@ export const Draggable = <T extends new (...args: any[]) => DraggableHost>(BaseC
         this.addNodeListener("touchstart", touchListenerWrapper.onWrapperStart);
         if (!Device.isMobileDevice()) {
             this.addNodeListener("mousedown", listenerWrapper.onWrapperStart);
-        }
-
-        // TODO: Replace with our body
-        document.body.addEventListener("touchend", touchListenerWrapper.onWrapperEnd);
-        if (!Device.isMobileDevice()) {
-            document.body.addEventListener("mouseup", listenerWrapper.onWrapperEnd);
         }
 
         this.dragListeners.push(touchListenerWrapper);
@@ -163,11 +153,8 @@ export const Draggable = <T extends new (...args: any[]) => DraggableHost>(BaseC
                 this.dragListeners[i].onEnd === listeners.onEnd) {
 
                 this.removeNodeListener("touchstart", this.dragListeners[i].onWrapperStart);
-                document.body.removeEventListener("touchmove", this.dragListeners[i].onWrapperDrag);
-                document.body.removeEventListener("touchmove", this.dragListeners[i].onWrapperEnd);
                 this.removeNodeListener("mousedown", this.dragListeners[i].onWrapperStart);
-                document.body.removeEventListener("mousemove", this.dragListeners[i].onWrapperDrag);
-                document.body.removeEventListener("mousemove", this.dragListeners[i].onWrapperEnd);
+                this.dragListeners[i].stopDrag();
 
                 this.dragListeners.splice(i, 1);
             }

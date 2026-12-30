@@ -56,8 +56,14 @@ interface AccordionChildStatus {
 
 @registerStyle(AccordionStyle)
 class Accordion extends UI.Element {
-    declare panels: UIElement[];
-    declare dividers: AccordionDivider[];
+    // Read off the mounted children: a redraw keeps those, not the elements getChildrenToRender has just made
+    get panels(): UIElement[] {
+        return this.children.filter(child => !(child instanceof AccordionDivider)) as UIElement[];
+    }
+
+    get dividers(): AccordionDivider[] {
+        return this.children.filter(child => child instanceof AccordionDivider) as AccordionDivider[];
+    }
 
     extraNodeAttributes(attr: NodeAttributes) {
         attr.addClass(this.styleSheet.accordion);
@@ -65,14 +71,9 @@ class Accordion extends UI.Element {
 
     getChildrenToRender() {
         let children = [];
-        this.dividers = [];
-        this.panels = [];
         for (const child of unwrapArray<UIElement>(this.render())) {
             const title = cleanChildren(child.getTitle());
-            let divider = <AccordionDivider>{title}</AccordionDivider>;
-            this.dividers.push(divider);
-            this.panels.push(child);
-            children.push(divider);
+            children.push(<AccordionDivider>{title}</AccordionDivider>);
             children.push(child);
         }
         return children;

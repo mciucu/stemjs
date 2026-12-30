@@ -38,7 +38,8 @@ export function SortableTableInterface<BaseType, T extends Constructor<Table<Bas
     class SortableTable extends BaseTableClass {
         sortBy?: ColumnHandler<BaseType>;
         sortDescending?: boolean;
-        columnSortingOrder: ColumnHandler<BaseType>[] = [];
+        declare columnSortingOrder: ColumnHandler<BaseType>[]; // No initializer: it would overwrite what setOptions set
+
         getSortableStyleSheet(): StyleRules<SortableTableStyle> {
             return SortableTableStyle.getInstance(this.getTheme()); // Make this optional maybe
         }
@@ -81,7 +82,7 @@ export function SortableTableInterface<BaseType, T extends Constructor<Table<Bas
 
         // A table may rebuild its columns on every render, so the sorted one is recognised by its position
         isSortedBy(column: ColumnHandler<BaseType>): boolean {
-            return this.sortBy?.index === column.index;
+            return this.sortBy != null && this.sortBy.index === column.index;
         }
 
         sortByColumn(column: ColumnHandler<BaseType>): void {

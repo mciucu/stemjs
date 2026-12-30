@@ -59,7 +59,7 @@ export class EntriesManager<T = any> extends Dispatchable {
     sortEntries(entries: T[]): T[] {
         const comparator = this.getComparator();
         if (comparator) {
-            entries = entries.sort(comparator);
+            entries = entries.slice().sort(comparator); // Sorting in place would reorder the caller's own array
         }
         return entries;
     }
@@ -126,6 +126,11 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             return this.options.rowHeight || this.getRangePanelStyleSheet().rowHeight;
         }
 
+        // 0 for a table drawn without a head (noHeader), and before the first render
+        getHeadHeight(): number {
+            return this.thead?.getHeight() ?? 0;
+        }
+
         @cached
         get entriesManager(): EntriesManager {
             return new EntriesManager<BaseType>(this.getEntries());
@@ -139,7 +144,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
         render(): UIChild {
             const rangePanelStyleSheet = this.getRangePanelStyleSheet();
             const fakePanelHeight = (this.getRowHeight() * this.entriesManager.getEntriesCount() + 1) + "px";
-            const headHeight = this.thead?.getHeight() || 0;
+            const headHeight = this.getHeadHeight();
             this.computeIndices();
 
             // Margin is added at redraw for the case when the scoreboard has horizontal scrolling during a redraw.
@@ -213,7 +218,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
         }
 
         computeIndices(): void {
-            if (!this.tableContainer || !this.thead || !this.footer) {
+            if (!this.tableContainer || !this.footer) {
                 return;
             }
             const scrollRatio = this.scrollablePanel.node.scrollTop / this.scrollablePanel.node.scrollHeight;
@@ -223,7 +228,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             if (isNaN(this.lowIndex)) {
                 this.lowIndex = 0;
             }
-            const numFittingEntries = Math.floor((this.getHeight() - this.thead.getHeight() - this.footer.getHeight()) / this.getRowHeight());
+            const numFittingEntries = Math.floor((this.getHeight() - this.getHeadHeight() - this.footer.getHeight()) / this.getRowHeight());
             this.highIndex = Math.min(this.lowIndex + numFittingEntries, entriesCount);
         }
 
@@ -244,7 +249,7 @@ export function RangeTableInterface<BaseType, BaseTable extends Constructor<Tabl
             this.computeIndices();
             // Ugly hack for chrome stabilization.
             // This padding top makes the scrollbar appear only on the tbody side
-            this.tableContainer.setStyle("paddingTop", this.thead.getHeight() + "px");
+            this.tableContainer.setStyle("paddingTop", this.getHeadHeight() + "px");
             this.fakePanel.setHeight(this.getRowHeight() * this.entriesManager.getEntriesCount() + "px");
             // The scrollable panel must have the exact height of the tbody so that there is consistency between entries
             // rendering and scroll position.

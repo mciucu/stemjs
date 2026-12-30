@@ -86,7 +86,12 @@ export class MetricSummary extends Dispatchable {
         }
     }
 
-    addValue(timestamp: number = Date.now(), value: number = 1): void {
+    // How much a counter grew. One that went down was probably reset to 0, by a machine's reboot
+    private getIncrease(prevValue: number, value: number): number {
+        return value >= prevValue ? value - prevValue : value;
+    }
+
+    addValue(timestamp: number = Date.now(), rawValue: number = 1): void {
         // Normalize timestamp to miliseconds
         timestamp = +(new StemDate(timestamp));
         const lastTimestamp = this.rawTimestamps.length && this.rawTimestamps.last();
@@ -98,22 +103,14 @@ export class MetricSummary extends Dispatchable {
             return;
         }
 
-        this.rawTimestamps.push(timestamp);
-        this.rawValues.push(value);
-
+        let value: number | null = rawValue;
         if (this.type === MetricType.COUNTER_SUM) {
-            if (this.rawValues.length > 0) {
-                const prevValue = this.rawValues.last();
-                if (prevValue <= value) {
-                    value = value - prevValue;
-                } else {
-                    // This is probably a machine reboot, consider the counter was reset to 0
-                }
-            } else {
-                // We'll add once we have a previous value, to not have strange data
-                value = null;
-            }
+            // Without a previous value there is no increase to tell yet
+            value = this.rawValues.length ? this.getIncrease(this.rawValues.last(), rawValue) : null;
         }
+
+        this.rawTimestamps.push(timestamp);
+        this.rawValues.push(rawValue);
 
         if (lastTimestamp && value != null) {
             this.addInterval(lastTimestamp, timestamp, value);
@@ -135,8 +132,7 @@ export class MetricSummary extends Dispatchable {
                         // Ignore the first one
                         continue;
                     }
-                    const prevValue = this.rawValues.get(i - 1);
-                    value = (value > prevValue) ? (value - prevValue) : value;
+                    value = this.getIncrease(this.rawValues.get(i - 1), value);
                 }
                 if (this.type === MetricType.COUNTER ||
                     this.type === MetricType.COUNTER_SUM) {

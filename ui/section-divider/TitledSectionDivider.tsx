@@ -12,8 +12,13 @@ import {FAIcon} from "../FontAwesome";
 
 @registerStyle(TitledDividerStyle)
 class TitledSectionDividerBar extends DividerBar {
-    declare leftButton?: UIElement;
-    declare rightButton?: UIElement;
+    // Its press isn't the bar's, which would start a drag
+    renderArrow(icon: string, eventName: string) {
+        return <div>
+            <FAIcon icon={icon} className={this.styleSheet.arrowButton}
+                    onMouseDown={event => event.stopPropagation()} onClick={() => this.dispatch(eventName)} />
+        </div>;
+    }
 
     render() {
         if (this.options.orientation === Orientation.VERTICAL) {
@@ -25,26 +30,10 @@ class TitledSectionDividerBar extends DividerBar {
         }
 
         return [
-            <div><FAIcon ref="rightButton" icon="caret-right" className={this.styleSheet.arrowButton}/></div>,
+            this.renderArrow("caret-right", "collapseNext"),
             <div><FAIcon icon="bars" className={this.styleSheet.horizontalDots}/></div>,
-            <div><FAIcon ref="leftButton" icon="caret-left" className={this.styleSheet.arrowButton} /></div>,
+            this.renderArrow("caret-left", "collapsePrevious"),
         ];
-    }
-
-    onMount() {
-        super.onMount();
-        this.leftButton.addNodeListener("mousedown", (event) => {
-            event.stopPropagation();
-        });
-        this.leftButton.addClickListener(() => {
-            this.dispatch("collapsePrevious");
-        });
-        this.rightButton.addNodeListener("mousedown", (event) => {
-            event.stopPropagation();
-        });
-        this.rightButton.addClickListener(() => {
-            this.dispatch("collapseNext");
-        })
     }
 }
 
@@ -219,7 +208,7 @@ export class TitledSectionDivider extends SectionDivider<TitledSectionDividerOpt
             }
         }
 
-        let childSize = this.uncollapsedSizes.get(child);
+        const childSize = this.uncollapsedSizes.get(child) ?? parentSize / this.panels.length; // None if it started collapsed
         child.toggle();
 
 
@@ -256,7 +245,7 @@ export class TitledSectionDivider extends SectionDivider<TitledSectionDividerOpt
                 this.dividers.push(divider);
             }
             // Its one child written as the array the panel holds, as its children are typed
-            const wrappedChild = <BarCollapsePanel orientation={this.options.orientation} collapsedSize={this.options.collapsedSize}
+            const wrappedChild = <BarCollapsePanel orientation={this.getOrientation()}collapsedSize={this.options.collapsedSize}
                                                    title={child.options.title || "..."}>{[child]}</BarCollapsePanel>;
             children.push(wrappedChild);
             this.panels.push(wrappedChild);

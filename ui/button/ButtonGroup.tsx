@@ -38,16 +38,21 @@ export class ButtonGroup extends SimpleStyledElement<ButtonGroupOptions> {
 
 @registerStyle(RadioButtonGroupStyle)
 export class RadioButtonGroup<T = any> extends SimpleStyledElement<RadioButtonGroupOptions<T>> {
-    private index: number = 0;
-    private buttons: Button[] = [];
+    // No initializers: they would overwrite what setOptions set
+    declare private index: number;
+    declare private givenIndex?: number; // The index option as last given
 
+    // A parent's redraw gives the same index again, which must not undo the user's choice since
     setOptions(options: RadioButtonGroupOptions<T>): void {
         super.setOptions(options);
-        this.index = this.options.index || 0; // TODO @cleanup This should be an input type
+        const index = this.options.index || 0; // TODO @cleanup This should be an input type
+        if (index !== this.givenIndex || this.index >= this.options.givenOptions.length) {
+            this.index = this.givenIndex = index;
+        }
     }
 
     render(): UIChild {
-        this.buttons = this.options.givenOptions.map(
+        return this.options.givenOptions.map(
             (option, index) => <Button
                 key={index}
                 onClick={() => this.setIndex(index)}
@@ -57,7 +62,6 @@ export class RadioButtonGroup<T = any> extends SimpleStyledElement<RadioButtonGr
                 className={this.index === index ? "active" : ""}
             />
         );
-        return this.buttons;
     }
 
     getIndex(): number {
@@ -75,9 +79,8 @@ export class RadioButtonGroup<T = any> extends SimpleStyledElement<RadioButtonGr
             value: this.options.givenOptions[index],
             oldValue: this.options.givenOptions[this.index]
         });
-        this.buttons[this.index].removeClass("active");
         this.index = index;
-        this.buttons[this.index].addClass("active");
+        this.redraw();
     }
 }
 

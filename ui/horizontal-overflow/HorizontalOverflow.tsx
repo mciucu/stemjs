@@ -151,7 +151,7 @@ export class HorizontalOverflow extends UI.Element<HorizontalOverflowOptions> {
             this.swipeHelperChild.setStyle("marginLeft", containerNode.scrollLeft - scrollLeft);
         }
 
-        setTimeout(() => {
+        this.attachTimeout(() => {
             this.pusherContainer.setWidth("100%");
             this.swipeHelperChild.removeClass(this.styleSheet.swipeAnimation);
             containerNode.scrollLeft = scrollLeft;
@@ -184,6 +184,6 @@ export class HorizontalOverflow extends UI.Element<HorizontalOverflowOptions> {
         // TODO: Create a resizeable-aware UI Element to be extended by this class and manage these listeners.
         this.attachEventListener(window, "resize", () => this.handleEventAndHandlePositionChange(() => this.checkForOverflow()));
 
-        setTimeout(() => this.checkForOverflow());
+        this.attachTimeout(() => this.checkForOverflow());
     }
 }

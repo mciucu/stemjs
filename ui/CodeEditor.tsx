@@ -131,7 +131,9 @@ export class CodeEditor extends EnqueueableMethodMixin(UIElement<CodeEditorOptio
 
         if (!window.ace) {
             this.constructor.requireAce(() => {
-                this.onDelayedMount();
+                if (this.node) { // It may have been destroyed while Ace loaded
+                    this.onDelayedMount();
+                }
             });
             return;
         }
@@ -154,7 +156,7 @@ export class CodeEditor extends EnqueueableMethodMixin(UIElement<CodeEditorOptio
     }
 
     onUnmount(): void {
-        this.getAce().destroy();
+        this.getAce()?.destroy(); // None yet if Ace was still loading
     }
 
     getAce(): any {

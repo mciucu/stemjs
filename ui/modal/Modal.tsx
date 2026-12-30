@@ -8,7 +8,7 @@ import {registerStyle} from "../Style";
 import {Level, type LevelType, Size} from "../Constants";
 import {TemporaryMessageArea} from "../misc/TemporaryMessageArea";
 import {NodeAttributes} from "../NodeAttributes";
-import {isString} from "../../base/Utils";
+import {isString, type TimeoutHandler} from "../../base/Utils";
 
 
 export interface ModalOptions {
@@ -28,6 +28,7 @@ export class Modal<ExtraOptions extends ModalOptions = ModalOptions> extends UI.
     declare behindPanel?: UIElement;
     declare modalWindow?: FloatingWindow;
     declare closeListenerHandler?: RemoveHandle;
+    declare private transition?: TimeoutHandler;
 
     getDefaultOptions(): Partial<ModalOptions> {
         return {
@@ -101,22 +102,30 @@ export class Modal<ExtraOptions extends ModalOptions = ModalOptions> extends UI.
         }
 
         this.options.visible = false;
+        if (this.closeListenerHandler) {
+            this.detachListener(this.closeListenerHandler);
+            this.closeListenerHandler = undefined;
+        }
         this.modalWindow.fadeOut();
 
-        setTimeout(() => {
+        this.setTransition(() => {
             this.behindPanel.removeClass(this.styleSheet.visibleAnimated);
             this.behindPanel.addClass(this.styleSheet.hiddenAnimated);
 
-            setTimeout(() => {
+            this.setTransition(() => {
                 this.addClass("hidden");
                 if (this.options.destroyOnHide) {
                     this.destroyNode();
                 }
-            }, this.modalWindow.options.transitionTime || 0);
-
-            this.detachListener(this.closeListenerHandler);
-        }, this.modalWindow.options.transitionTime || 0);
+            }, this.modalWindow.options.transitionTime);
+        }, this.modalWindow.options.transitionTime);
         document.body.classList.remove("unscrollable");
+    }
+
+    // The next step of showing or hiding. There is only one: a show while the modal still hides takes over, as does a hide
+    private setTransition(callback: () => void, timeout?: number) {
+        clearTimeout(this.transition);
+        this.transition = this.attachTimeout(callback, timeout);
     }
 
     show() {
@@ -125,14 +134,14 @@ export class Modal<ExtraOptions extends ModalOptions = ModalOptions> extends UI.
             this.mount(document.body);
         }
         this.removeClass("hidden");
-        setTimeout(() => {
+        this.setTransition(() => {
             this.behindPanel.addClass(this.styleSheet.visibleAnimated);
             this.behindPanel.removeClass(this.styleSheet.hiddenAnimated);
 
-            setTimeout(() => {
+            this.setTransition(() => {
                 this.modalWindow.fadeIn();
             }, this.modalWindow.options.transitionTime);
-        }, 0);
+        });
         this.closeListenerHandler = this.attachListener(Dispatcher.Global, "closeAllModals", () => {
             this.hide();
         }) as RemoveHandle;
@@ -219,7 +228,7 @@ export class ActionModal<ExtraOptions extends ActionModalOptions = ActionModalOp
 
     updateActionButtonEnabled() {
         this.actionButton.updateOptions({
-            disabled: this.isValid(),
+            disabled: !this.isValid(),
         });
     }
 
