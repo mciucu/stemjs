@@ -138,8 +138,8 @@ function styleRuleWithOptions(...optionsArgs: StyleRuleOptions[]): FakedDecorato
                 if (this === target) {
                     return undefined;
                 }
-                // A sheet made only to be looked at (learnStyleClasses) makes no rule: what reads one gets no class name
-                if (this.options.probe) {
+                // A sheet made only to be looked at makes no rule
+                if (this.options.fieldsOnly) {
                     return "";
                 }
                 // A rule read by another rule while a fresh instance captures them (refreshWrittenRules): the sheet's own
@@ -197,81 +197,124 @@ const keyframesRuleInherit = styleRuleWithOptions({
 
 type SheetClass = new (options: Partial<StyleSheetOptions>) => StyleSheet;
 
-// The classes marked @styleClass, and those of them whose rules are declared (learnStyleClasses)
-const STYLE_CLASSES = new WeakSet<object>();
-const LEARNED_STYLE_CLASSES = new WeakSet<object>();
-// On a prototype: its class's fields marked @styleData
-const DATA_FIELDS = Symbol("StyleDataFields");
+type WrittenRules = Record<string | symbol, unknown[]>;
+
+// What an instance of a sheet class holds once its constructors have run
+interface InstanceFields {
+    // The names of its own properties: every field assigned that no rule's setter took
+    ownNames: Set<string | symbol>;
+    // By rule name, how many values were written to the rule: one for each class that assigns it
+    ruleWriteCounts: Map<string | symbol, number>;
+}
+
+// What Stem keeps of a sheet class, for @styleClass
+interface SheetClassRecord {
+    // Whether the class is marked @styleClass
+    isStyleClass: boolean;
+    // The names of its fields marked @styleData
+    dataFields: Set<string | symbol>;
+    // Whether the rules @styleClass gives it are declared on its prototype (declareStyleClassRules)
+    rulesDeclared: boolean;
+    // What an instance of it holds, null until asked (instanceFieldsOf)
+    instanceFields: InstanceFields | null;
+}
+
+const SHEET_CLASS_RECORDS = new WeakMap<object, SheetClassRecord>();
+
+function sheetClassRecord(sheetClass: object): SheetClassRecord {
+    let record = SHEET_CLASS_RECORDS.get(sheetClass);
+    if (!record) {
+        record = {isStyleClass: false, dataFields: new Set(), rulesDeclared: false, instanceFields: null};
+        SHEET_CLASS_RECORDS.set(sheetClass, record);
+    }
+    return record;
+}
 
 // A sheet whose every field holding a plain object is a style rule, as if marked @styleRule. A field with a decorator of its
 // own is what that says (@keyframesRule, @styleRuleInherit, @styleRuleCustom, @styleRule on a rule written as a function or an
 // array), one marked @styleData stays the object it is, and one holding anything else (a number, a function) is left alone.
 // Said of each class: a subclass says it for its own fields
 function styleClass(target: Function): void {
-    STYLE_CLASSES.add(target);
+    sheetClassRecord(target).isStyleClass = true;
 }
 
 // In a @styleClass sheet: a field holding a plain object that is no rule (a style several rules share)
 function styleData(target: object, key: string | symbol): void {
-    const holder = target as {[DATA_FIELDS]?: Set<string | symbol>};
-    if (!Object.hasOwn(holder, DATA_FIELDS)) {
-        holder[DATA_FIELDS] = new Set();
+    sheetClassRecord(target.constructor).dataFields.add(key);
+}
+
+// An instance made only for its fields to be read (options.fieldsOnly): it makes no rule and mounts nothing
+function fieldsOnlyInstance(sheetClass: SheetClass, options: Partial<StyleSheetOptions>): Record<string | symbol, unknown> {
+    return new sheetClass({
+        ...(options.theme && {theme: options.theme}),
+        // Named, or the instance would count as one more sheet of its class (getElementName)
+        name: "fields-only",
+        delayedMount: true,
+        fieldsOnly: true,
+    }) as unknown as Record<string | symbol, unknown>;
+}
+
+// What an instance of the class holds, read off one the first time and kept. It changes as the rules of the class, or of a
+// class above it, are declared: asked only of a class past that, the parent of the one being declared
+function instanceFieldsOf(sheetClass: SheetClass, options: Partial<StyleSheetOptions>): InstanceFields {
+    const record = sheetClassRecord(sheetClass);
+    if (!record.instanceFields) {
+        const instance = fieldsOnlyInstance(sheetClass, options);
+        const written = (instance[WRITTEN_RULES] ?? {}) as WrittenRules;
+        record.instanceFields = {
+            ownNames: new Set(Reflect.ownKeys(instance)),
+            ruleWriteCounts: new Map(Reflect.ownKeys(written).map(name => [name, written[name].length])),
+        };
     }
-    holder[DATA_FIELDS]!.add(key);
+    return record.instanceFields;
 }
 
 // A field's decorator is told the field's name as the class is declared; a class's isn't, as fields are only on instances. So
-// a @styleClass's rules are declared the first time a sheet of it is made, before any constructor assigns them, a base's
-// classes first: each rule is then declared by the class that writes it, as a decorator on the field would have it
-export function learnStyleClasses(sheetClass: Function, options: Partial<StyleSheetOptions>): void {
-    if (options.probe) {
+// a @styleClass's rules are declared the first time a sheet of it is made, before any constructor assigns them. Asked of the
+// sheet's class, it declares those of every @styleClass from it up that has none yet, a base's first: each rule is then
+// declared by the class that writes it, as a decorator on the field would have it
+export function declareStyleClassRules(sheetClass: Function, options: Partial<StyleSheetOptions>): void {
+    if (options.fieldsOnly) {
         return;
     }
-    const unlearned: SheetClass[] = [];
+    const undeclared: SheetClass[] = [];
     for (let each = sheetClass; typeof each === "function" && each !== Function.prototype; each = Object.getPrototypeOf(each)) {
-        if (STYLE_CLASSES.has(each) && !LEARNED_STYLE_CLASSES.has(each)) {
-            unlearned.unshift(each as SheetClass);
+        const record = SHEET_CLASS_RECORDS.get(each);
+        if (record?.isStyleClass && !record.rulesDeclared) {
+            undeclared.unshift(each as SheetClass);
         }
     }
-    for (const each of unlearned) {
-        declareStyleClassRules(each, options);
-        LEARNED_STYLE_CLASSES.add(each);
+    for (const each of undeclared) {
+        declareRulesOfClass(each, options);
+        sheetClassRecord(each).rulesDeclared = true;
     }
 }
 
-// What the class assigns and its parent doesn't, read off an instance of each made only to be looked at (options.probe)
-function declareStyleClassRules(sheetClass: SheetClass, options: Partial<StyleSheetOptions>): void {
-    const probe = (each: SheetClass) => new each({
-        ...(options.theme && {theme: options.theme}),
-        // Named, or the sheet would count as one more of its class (getElementName)
-        name: "probe",
-        delayedMount: true,
-        probe: true,
-    }) as unknown as Record<string | symbol, unknown>;
-    const parent = probe(Object.getPrototypeOf(sheetClass));
-    const own = probe(sheetClass);
+// One @styleClass's rules: the fields its own constructor assigns, which are those an instance of it holds and one of its parent doesn't
+function declareRulesOfClass(sheetClass: SheetClass, options: Partial<StyleSheetOptions>): void {
+    const parentFields = instanceFieldsOf(Object.getPrototypeOf(sheetClass), options);
+    const instance = fieldsOnlyInstance(sheetClass, options);
     const prototype = sheetClass.prototype;
-    const data = Object.hasOwn(prototype, DATA_FIELDS) ? prototype[DATA_FIELDS] as Set<string | symbol> : null;
+    const {dataFields} = sheetClassRecord(sheetClass);
 
-    for (const key of Object.keys(own)) {
-        const value = own[key];
-        if (Object.hasOwn(parent, key) || data?.has(key) || value === null || typeof value !== "object" || Array.isArray(value)) {
+    for (const name of Object.keys(instance)) {
+        const value = instance[name];
+        if (parentFields.ownNames.has(name) || dataFields.has(name) || value === null || typeof value !== "object" || Array.isArray(value)) {
             continue;
         }
         // The types take any object for a rule, so one that can't be a rule is said, not left as data
         if (!isPlainObject(value)) {
-            throw new Error(`${sheetClass.name}.${key} holds an object that is no plain one, which a @styleClass takes for a style rule: mark it @styleData`);
+            throw new Error(`${sheetClass.name}.${name} holds an object that is no plain one, which a @styleClass takes for a style rule: mark it @styleData`);
         }
-        Object.defineProperty(prototype, key, styleRule(prototype, key));
+        Object.defineProperty(prototype, name, styleRule(prototype, name));
     }
 
     // A rule of a class above that this one assigns again is this class's too: its value is otherwise taken for no class's
-    const above = (parent[WRITTEN_RULES] ?? {}) as Record<string | symbol, unknown[]>;
-    const written = (own[WRITTEN_RULES] ?? {}) as Record<string | symbol, unknown[]>;
-    for (const key of Reflect.ownKeys(written)) {
-        if (written[key].length > (above[key]?.length ?? 0) && !Object.hasOwn(prototype, key)) {
-            const sameKind = getKeyframesRuleKey(key) in prototype ? keyframesRule : styleRule;
-            Object.defineProperty(prototype, key, sameKind(prototype, key));
+    const written = (instance[WRITTEN_RULES] ?? {}) as WrittenRules;
+    for (const name of Reflect.ownKeys(written)) {
+        if (written[name].length > (parentFields.ruleWriteCounts.get(name) ?? 0) && !Object.hasOwn(prototype, name)) {
+            const sameKind = getKeyframesRuleKey(name) in prototype ? keyframesRule : styleRule;
+            Object.defineProperty(prototype, name, sameKind(prototype, name));
         }
     }
 }

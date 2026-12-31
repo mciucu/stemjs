@@ -29,7 +29,7 @@
 //     }
 //     // appended: interface TabAreaStyle {tab: StyleRuleObject;}
 //     //           declare const $stemStyleClass$TabAreaStyle: unique symbol;
-//     //           interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassFields<"gap" | "row">;}
+//     //           interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassUndecoratedFields<"gap" | "row">;}
 //
 // @field(SomeStore) gives the property the type its spec loads, plus the raw id that comes with a foreign
 // key. A class and a merged interface can't both declare the same member (TS2300), so an un-annotated
@@ -114,8 +114,8 @@ const STYLE_RULE_NAME = /styleRule|keyframesRule/i;
 const isStyleRuleDecorator = (name) => STYLE_RULE_NAME.test(name);
 // On a sheet: every field holding a plain object is a rule
 const STYLE_CLASS_DECORATOR = "styleClass";
-// What names the symbol such a sheet's undecorated fields are listed under, followed by the class's name
-const STYLE_CLASS_SYMBOL = "$stemStyleClass$";
+// The name of the symbol such a sheet's undecorated fields are listed under, before the class's name
+const STYLE_CLASS_SYMBOL_PREFIX = "$stemStyleClass$";
 // Reading a static off this.constructor is what needs the class behind Function
 const THIS_CONSTRUCTOR_STATIC = "this." + CONSTRUCTOR_MEMBER + ".";
 // Where stem itself lives, as this project's files import it. Set `stemRoot` in the tsconfig plugin entry
@@ -187,41 +187,45 @@ function isInstanceField(ts, member) {
 // The fields declared as the object a rule is written with: those a rule's decorator is on and, in a @styleClass, those
 // written as an object literal with no decorator
 function collectStyleRules(ts, classNode, sourceFile) {
-    const everyObject = hasDecorator(ts, classNode, [STYLE_CLASS_DECORATOR]);
+    const isStyleClass = hasDecorator(ts, classNode, [STYLE_CLASS_DECORATOR]);
     const rules = [];
     for (const member of classNode.members) {
         if (!isInstanceField(ts, member) || member.type) {
             continue;
         }
-        const writtenAsObject = everyObject && getDecorators(ts, member).length === 0 &&
+        const undecoratedObjectLiteral = isStyleClass && getDecorators(ts, member).length === 0 &&
             member.initializer && ts.isObjectLiteralExpression(member.initializer);
-        if (hasDecorator(ts, member, isStyleRuleDecorator) || writtenAsObject) {
+        if (hasDecorator(ts, member, isStyleRuleDecorator) || undecoratedObjectLiteral) {
             rules.push({name: member.name.text, nameStart: member.name.getStart(sourceFile)});
         }
     }
     return rules;
 }
 
-// A @styleClass's other fields written with no decorator, whose values only their types tell: named under a symbol of the
-// class's own, so a subclass's names add to its base's, for StyleRules to read as rules those that hold an object.
-// `styleRules` are the class's fields already declared as rules
-function styleClassMarker(ts, classNode, styleRules, styleModule) {
+// What is declared of a @styleClass's undecorated fields that `styleRules` (those already declared as rules) leaves out: their
+// names, for StyleRules to read as rules those whose type is an object. They go under a symbol of the class's own, so a
+// subclass's names add to its base's. Answers the symbol's declaration and the interface member that lists the names under
+// it, or null where there is nothing to list
+function undecoratedFieldsDeclaration(ts, classNode, styleRules, styleModule) {
     if (!hasDecorator(ts, classNode, [STYLE_CLASS_DECORATOR])) {
         return null;
     }
-    const declared = new Set(styleRules.map(rule => rule.name));
-    const names = classNode.members
+    const declaredAsRules = new Set(styleRules.map(rule => rule.name));
+    const fieldNames = classNode.members
         .filter(member => isInstanceField(ts, member) && member.initializer && getDecorators(ts, member).length === 0)
         .map(member => member.name.text)
-        .filter(name => !declared.has(name));
-    if (names.length === 0) {
+        .filter(name => !declaredAsRules.has(name));
+    if (fieldNames.length === 0) {
         return null;
     }
-    const symbol = STYLE_CLASS_SYMBOL + classNode.name.text;
+    const symbolName = STYLE_CLASS_SYMBOL_PREFIX + classNode.name.text;
+    const namesType = fieldNames.map(name => JSON.stringify(name)).join(" | ");
     return {
         // A function's body takes no `declare`: there the symbol is a constant of the checked text, which nothing ever runs
-        symbol: classNode.parent.kind === ts.SyntaxKind.SourceFile ? `declare const ${symbol}: unique symbol;` : `const ${symbol}: unique symbol = Symbol();`,
-        member: `[${symbol}]?: import("${styleModule}").StyleClassFields<${names.map(name => JSON.stringify(name)).join(" | ")}>;`,
+        symbolDeclaration: classNode.parent.kind === ts.SyntaxKind.SourceFile
+            ? `declare const ${symbolName}: unique symbol;`
+            : `const ${symbolName}: unique symbol = Symbol();`,
+        interfaceMember: `[${symbolName}]?: import("${styleModule}").StyleClassUndecoratedFields<${namesType}>;`,
     };
 }
 
@@ -574,10 +578,10 @@ function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, opt
             const typeParams = getTypeParameterText(node, sourceFile);
             const styleRules = collectStyleRules(ts, node, sourceFile).filter(
                 rule => !interfaceDeclaresMember(ts, sourceFile, className, rule.name));
-            const marker = styleClassMarker(ts, node, styleRules, styleModule);
-            const header = `${marker ? " " + marker.symbol : ""} interface ${className}${typeParams} {`;
-            if (marker) {
-                members += marker.member;
+            const undecorated = undecoratedFieldsDeclaration(ts, node, styleRules, styleModule);
+            const header = `${undecorated ? " " + undecorated.symbolDeclaration : ""} interface ${className}${typeParams} {`;
+            if (undecorated) {
+                members += undecorated.interfaceMember;
             }
             // Where each relocated rule's name sits in the text below, for the edit loop to turn into an offset
             const fields = [];
@@ -772,9 +776,9 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
             }
             appended += header + ruleDeclarations + "}\n";
         }
-        const marker = styleClassMarker(ts, statement, styleRules, styleModule);
-        if (marker) {
-            appended += `${marker.symbol}\n${prefix}interface ${className}${typeParams} {${marker.member}}\n`;
+        const undecorated = undecoratedFieldsDeclaration(ts, statement, styleRules, styleModule);
+        if (undecorated) {
+            appended += `${undecorated.symbolDeclaration}\n${prefix}interface ${className}${typeParams} {${undecorated.interfaceMember}}\n`;
         }
 
         const fields = collectFields(ts, statement, sourceFile);

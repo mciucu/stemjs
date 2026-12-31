@@ -1,7 +1,7 @@
 import {StyleElement, KeyframeElement, DynamicStyleElement} from "./StyleElement";
 import {toArray} from "../base/Utils";
 import {type Callback, Dispatchable, type ListenerHandle} from "../base/Dispatcher";
-import {learnStyleClasses, PREFERRED_CLASS_NAME_KEY, refreshWrittenRules} from "../decorators/Style";
+import {declareStyleClassRules, PREFERRED_CLASS_NAME_KEY, refreshWrittenRules} from "../decorators/Style";
 import {type ElementClassLike, Theme, type ThemeProps} from "./style/Theme";
 import {type PartialOptions, type UIResolvedChild} from "./UIBase";
 
@@ -14,8 +14,8 @@ export interface StyleSheetOptions {
     styleElement?: StyleElement;
     // The sheet an instance only records the rules of, as a theme change works them out again (refreshWrittenRules)
     captureFor?: StyleSheet;
-    // An instance made only for the fields its constructors assign to be looked at: it makes no rule (learnStyleClasses)
-    probe?: boolean;
+    // An instance made only for the fields its constructors assign to be read off it: it makes no rule (declareStyleClassRules)
+    fieldsOnly?: boolean;
 }
 
 // The object a @styleRule is declared with
@@ -40,16 +40,17 @@ export type StyleRuleValue = string;
 
 // What ts-plugin declares on a @styleClass sheet, under a symbol of that class alone: the names of the fields the class
 // writes with no decorator. Which of them are rules is read off their types, as the decorator reads it off their values
-declare const STYLE_CLASS_FIELDS: unique symbol;
-export interface StyleClassFields<Names extends string> {
-    readonly [STYLE_CLASS_FIELDS]: Names;
+declare const UNDECORATED_FIELDS: unique symbol;
+export interface StyleClassUndecoratedFields<Names extends string> {
+    readonly [UNDECORATED_FIELDS]: Names;
 }
 
-// The names every @styleClass of the sheet declares, its base classes' with its own. An `any` member (container) would
-// otherwise answer for every name
-type StyleClassFieldNames<T> = {
-    [Key in keyof T]-?: Key extends symbol ? 0 extends 1 & T[Key] ? never : T[Key] extends StyleClassFields<infer Names> | undefined ? Names : never : never;
-}[keyof T];
+// Those names for a sheet type: every @styleClass's among its class and the classes above it. An `any` member (container)
+// would otherwise answer for every name
+type UndecoratedFieldNames<Sheet> = {
+    [Key in keyof Sheet]-?: Key extends symbol ? 0 extends 1 & Sheet[Key] ? never :
+        Sheet[Key] extends StyleClassUndecoratedFields<infer Names> | undefined ? Names : never : never;
+}[keyof Sheet];
 
 // The type a style sheet has when you read rules off it: every rule is the class name it generates, not the object
 // literal it was declared with. Members inherited from StyleSheet, and plain (non-object) fields such as a
@@ -63,7 +64,7 @@ export type StyleRules<T> = {
         // from a plain object field such as an inline style two rules share
         typeof PREFERRED_CLASS_NAME_KEY extends keyof T[Key] ? StyleRuleValue :
         // A @styleClass's field is a rule where it holds an object, whatever the object's type: an array isn't one
-        Key extends StyleClassFieldNames<T> ? (T[Key] extends readonly unknown[] ? T[Key] : T[Key] extends object ? StyleRuleValue : T[Key]) :
+        Key extends UndecoratedFieldNames<T> ? (T[Key] extends readonly unknown[] ? T[Key] : T[Key] extends object ? StyleRuleValue : T[Key]) :
         T[Key];
 } & {
     // `container` is on StyleSheet for the elements that read it, and is also the commonest rule name;
@@ -100,7 +101,7 @@ class StyleSheet extends Dispatchable {
     constructor(options: Partial<StyleSheetOptions> = {}) {
         super();
         // Before a subclass's constructor assigns its fields, which then reach the rules declared for them
-        learnStyleClasses(new.target, options);
+        declareStyleClassRules(new.target, options);
         this.options = {
             ...this.getDefaultOptions(options),
             ...options,

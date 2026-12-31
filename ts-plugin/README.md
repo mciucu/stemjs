@@ -62,8 +62,9 @@ A field with a decorator of its own is what that decorator says, so a rule writt
 `@styleRule`. It is said of each class: a subclass says `@styleClass` for its own fields.
 
 A class's decorator isn't told its fields, which exist only on an instance. So the rules are declared the first time a
-sheet of the class is made, from an instance of the class and one of its parent made only to be looked at (they make no
-rule and mount nothing): what the class assigns and its parent doesn't is its own. A field holding an object that is no
+sheet of the class is made, from an instance of the class and one of its parent made only for their fields to be read
+(`fieldsOnly`: they make no rule and mount nothing): what the class assigns and its parent doesn't is its own. A parent's
+fields are read once, for all its subclasses. A field holding an object that is no
 plain one (a `Date`, a class's instance) throws there, naming the field, as the types below would call it a rule.
 
 For the types, a field written as an object literal is declared as a `@styleRule`'s is. What another field holds only its
@@ -74,7 +75,7 @@ reads as a class name each of them whose type is an object and no array:
 // appended in memory:
 interface TabAreaStyle {tab: StyleRuleObject;}
 declare const $stemStyleClass$TabAreaStyle: unique symbol;
-interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassFields<"gap" | "row" | "widthOf">;}
+interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassUndecoratedFields<"gap" | "row" | "widthOf">;}
 ```
 
 What the types can't follow:
