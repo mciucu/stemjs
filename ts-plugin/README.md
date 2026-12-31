@@ -40,6 +40,54 @@ declared at the top level, which is what `BasicLevelStyleSheet` in `stem-core/ui
 it its seven level rules read as the object `colorStyleRule` answers with, and every sheet inheriting one,
 `ButtonStyle` included, could not override it.
 
+## `@styleClass`
+
+A sheet marked `@styleClass` makes a rule of every field that holds a plain object, with no `@styleRule` on each:
+
+```ts
+@styleClass
+class TabAreaStyle extends StyleSheet {
+    gap = 8;                                // a number: left as it is
+    tab = {marginBottom: "-1px"};           // a rule
+    row = flexRow(this.gap);                // a rule, as flexRow answers an object
+    widthOf = (tabs: number) => tabs * 80;  // a function: left as it is
+    @styleData
+    font = {family: "mono"};                // an object that is no rule
+    @keyframesRule
+    spin = {to: {transform: "rotate(360deg)"}};
+}
+```
+
+A field with a decorator of its own is what that decorator says, so a rule written as a function or an array keeps its
+`@styleRule`. It is said of each class: a subclass says `@styleClass` for its own fields.
+
+A class's decorator isn't told its fields, which exist only on an instance. So the rules are declared the first time a
+sheet of the class is made, from an instance of the class and one of its parent made only to be looked at (they make no
+rule and mount nothing): what the class assigns and its parent doesn't is its own. A field holding an object that is no
+plain one (a `Date`, a class's instance) throws there, naming the field, as the types below would call it a rule.
+
+For the types, a field written as an object literal is declared as a `@styleRule`'s is. What another field holds only its
+type tells, so the rewrite names the class's other undecorated fields under a symbol of the class's own, and `StyleRules`
+reads as a class name each of them whose type is an object and no array:
+
+```ts
+// appended in memory:
+interface TabAreaStyle {tab: StyleRuleObject;}
+declare const $stemStyleClass$TabAreaStyle: unique symbol;
+interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassFields<"gap" | "row" | "widthOf">;}
+```
+
+What the types can't follow:
+
+- A rule written as a call is declared with the type the call answers. A subclass that writes it again with another shape
+  is a mismatched override unless that type is `StyleRuleObject`.
+- The types go by fields with an initializer; the decorator by what the constructors assign. A plain object assigned in a
+  constructor's body is a rule the types don't know of.
+- A `@styleData` field typed `StyleRuleObject` still reads as a class name through `styleSheet`, as any member of that type
+  does.
+
+`test/fixture/styleClass.tsx` asserts both directions.
+
 ## `@field(X)`
 
 A field with no type annotation gets the type its spec loads, plus the raw id that comes with a foreign key:

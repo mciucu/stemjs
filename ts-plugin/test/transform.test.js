@@ -104,6 +104,20 @@ module.exports = (stemTs, check) => {
         ["title", "heading", "xs", "s"].every(name => styles.result.fields.some(field => field.name === name)), true);
     check("a short rule is declared like any other", styles.appended.includes(`xs: ${STYLE_OBJECT};`) && styles.appended.includes(`    s: ${STYLE_OBJECT};`), true);
 
+    const styleClass = augment(stemTs, "styleClass.tsx");
+    const fieldsOf = names => `import("@stemjs/ui/Style").StyleClassFields<${names.map(name => JSON.stringify(name)).join(" | ")}>`;
+    check("a @styleClass's field written as an object is declared as a rule",
+        styleClass.appended.includes(`interface CardStyle {\n    card: ${STYLE_OBJECT};`), true);
+    check("its other undecorated fields are named under the class's own symbol, for their types to say which are rules",
+        styleClass.appended.includes("declare const $stemStyleClass$CardStyle: unique symbol;\n" +
+            `interface CardStyle {[$stemStyleClass$CardStyle]?: ${fieldsOf(["gap", "unit", "row", "cell", "widthOf", "sizes"])};}`), true);
+    check("a @styleData field is neither", /\bfont\b/.test(styleClass.appended), false);
+    check("a subclass that says it names its own", styleClass.appended.includes(
+        `interface WideCardStyle {[$stemStyleClass$WideCardStyle]?: ${fieldsOf(["wide"])};}`), true);
+    check("a subclass that doesn't is left alone", styleClass.appended.includes("LooseCardStyle {"), false);
+    check("a @styleClass inside a function gets its symbol and its names next to it", styleClass.result.text.includes(
+        `} const $stemStyleClass$BadgeStyle: unique symbol = Symbol(); interface BadgeStyle {[$stemStyleClass$BadgeStyle]?: ${fieldsOf(["size", "dot"])};badge: ${STYLE_OBJECT};}`), true);
+
     const nested = augment(stemTs, "nested.tsx");
     const nestedStyle = 'get styleSheet(): import("@stemjs/ui/Style").StyleRules<InstanceType<typeof PopupStyle>>;';
     const nestedInterface = nested.result.text.slice(0, nested.result.originalLength).match(/\} interface Popup \{[^}]*\}/);

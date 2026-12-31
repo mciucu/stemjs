@@ -20,5 +20,5 @@
     "contentMappers": [
         {"package": "stem-ts-mapper", "extensions": [".ts", ".tsx"], "options": {"stemRoot": "@stemjs"}}
     ],
-    "include": ["stores.ts", "optional.ts", "short.ts","constructor.ts", "enums.ts", "registry.ts", "numeric.ts", "jsx.tsx", "children.tsx", "nested.tsx", "options.tsx", "registeredStyle.tsx", "jsxStyle.tsx", "../../../ui/jsx.d.ts"]
+    "include": ["stores.ts", "optional.ts", "short.ts","constructor.ts", "enums.ts", "registry.ts", "numeric.ts", "jsx.tsx", "children.tsx", "nested.tsx", "options.tsx", "registeredStyle.tsx", "jsxStyle.tsx", "styleClass.tsx", "../../../ui/jsx.d.ts"]
 }
