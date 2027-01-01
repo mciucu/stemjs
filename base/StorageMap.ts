@@ -88,8 +88,8 @@ export class StorageMap<Value = any> extends Dispatchable {
         return this.keys().map((key): [string, Value] => [key, this.get(key)]);
     }
 
-    [Symbol.iterator](): [string, Value][] {
-        return this.entries();
+    [Symbol.iterator](): IterableIterator<[string, Value]> {
+        return this.entries()[Symbol.iterator]();
     }
 
     // Remove all of the keys that start with out prefix
@@ -109,7 +109,7 @@ export class SessionStorageMap<Value = any> extends StorageMap<Value> {
 
 // LocalStorageMap can be used to store data across all our tabs
 // What a change in another tab reports, once the raw key has been split back into map and key.
-// The values arrive raw, and addChangeListener deserializes them in place before handing the event on
+// The values arrive raw, and addChangeListener deserializes them before handing the event on
 export interface StorageMapChange<Value = string | null> {
     originalEvent: StorageEvent;
     key: string;
@@ -161,12 +161,12 @@ export class LocalStorageMap<Value = any> extends StorageMap<Value> {
     addChangeListener(callback: (event: StorageMapChange<any>) => void, doDeserialization: boolean = true): ListenerHandle {
         let realCallback = callback;
         if (doDeserialization) {
-            // The raw values are replaced in place, so what the caller reads is the same object deserialized
-            realCallback = (event) => {
-                event.oldValue = this.deserialize(event.oldValue);
-                event.newValue = this.deserialize(event.newValue);
-                callback(event);
-            };
+            // A copy, as every listener of the map is given the same event
+            realCallback = event => callback({
+                ...event,
+                oldValue: this.deserialize(event.oldValue),
+                newValue: this.deserialize(event.newValue),
+            });
         }
 
         return this.constructor.getChangeDispatchable().addListener(this.name, realCallback);

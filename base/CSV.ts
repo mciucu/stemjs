@@ -177,8 +177,7 @@ export class CSVReader {
                 }
             } else {
                 if (currentChar === delimiter) {
-                    currentRow.push(currentColumn);
-                    currentColumn = "";
+                    finishColumn();
                 } else if (charIsQuote && this.allowQuotes) {
                     if (currentColumn.length) {
                         currentColumn += currentChar;

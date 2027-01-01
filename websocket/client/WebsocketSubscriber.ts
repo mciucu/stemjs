@@ -158,16 +158,17 @@ export class WebsocketSubscriber extends Dispatchable implements WebsocketSubscr
     }
 
     tryReconnect(): void {
+        if (this.reconnectTimeout) {
+            return; // A failed connection tells of it twice, as an error and as its close
+        }
         const reconnectWait = this.calcRetryTimeout(this.failedReconnectAttempts) + Math.random() * this.retryJitter;
         this.failedReconnectAttempts++;
 
-        if (!this.reconnectTimeout) {
-            this.reconnectTimeout = setTimeout(() => {
-                this.reconnectTimeout = undefined;
-                console.log("WebsocketSubscriber: Trying to reconnect websocket connection");
-                this.connect();
-            }, reconnectWait);
-        }
+        this.reconnectTimeout = setTimeout(() => {
+            this.reconnectTimeout = undefined;
+            console.log("WebsocketSubscriber: Trying to reconnect websocket connection");
+            this.connect();
+        }, reconnectWait);
     }
 
     subscribe(streamName: string): WebsocketStreamHandler {
@@ -192,7 +193,7 @@ export class WebsocketSubscriber extends Dispatchable implements WebsocketSubscr
 
         // Check if the websocket connection is open, to see if we can send the subscription now
         if (this.isOpen()) {
-            this.sendSubscribe(streamName);
+            streamHandler.sendSubscribe(); // The handler's own, which asks again until the server answers
         }
 
         return streamHandler;

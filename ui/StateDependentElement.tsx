@@ -33,7 +33,8 @@ export type PageState = Record<string, unknown>;
 export function StateDependentElement<T extends new (...args: any[]) => UIElement<any, any, any, any>>(BaseClass: T) {
     return class StateDependentElementClass extends DelayedElement(BaseClass) {
         declare options: ElementOptions<StateDependentElementOptions>;
-        
+        private haveRequestedState: boolean = false;
+
         // The state itself is the app's Ajax layer's to import, so only the response's other keys are this element's
         importState(data: PageState): void {
             for (let key of Object.keys(data)) {
@@ -89,6 +90,10 @@ export function StateDependentElement<T extends new (...args: any[]) => UIElemen
         }
 
         beforeRedrawNotLoaded(): void {
+            if (this.haveRequestedState) {
+                return; // Redrawn while the answer is on its way
+            }
+            this.haveRequestedState = true;
             Ajax.getJSON(this.getAjaxUrl(), this.getAjaxRequest()).then(
                 (data: PageState) => {
                     this.importState(data);

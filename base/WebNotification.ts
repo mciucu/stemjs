@@ -30,11 +30,12 @@ export class WebNotification extends EnqueueableMethodMixin(Dispatchable) {
         }
         // Into a fresh object: assigning onto defaultOptions would leak this notification's options into every later one
         this._notification = new self.Notification(this.options.title, {...this.constructor.defaultOptions, ...this.options});
+        this.resolveQueuedMethods();
     }
 
-    @enqueueIfNotLoaded
+    // Not queued, as a later show() would then close at once
     hide(): void {
-        this._notification!.close();
+        this._notification?.close();
         delete this._notification;
     }
 

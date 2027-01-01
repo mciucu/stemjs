@@ -76,7 +76,6 @@ export class CheckboxInput extends BaseInputElement<boolean | null, CheckboxInpu
     extraNodeAttributes(attr: NodeAttributes): void {
         super.extraNodeAttributes(attr);
         if (this.options.disabled) {
-            // TODO actually implement disabled
             attr.addClass(this.styleSheet.disabled);
         }
     }
@@ -116,6 +115,10 @@ export class CheckboxInput extends BaseInputElement<boolean | null, CheckboxInpu
 
         this.addClickListener((event) => {
             event.stopPropagation();
+
+            if (this.options.disabled) {
+                return;
+            }
 
             // Unchecked -> checked
             // Checked or indeterminate -> unchecked

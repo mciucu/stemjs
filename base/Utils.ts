@@ -122,6 +122,11 @@ export function haveSameElements<T>(a: T | T[], b: T | T[]): boolean {
     return areSetsEqual(setA, setB);
 }
 
+// Whether a url is the base or under it: example.com.evil.com only begins as example.com does
+function isUrlUnder(url: string, base: string): boolean {
+    return url.startsWith(base) && /^(?:[/?#]|$)/.test(url.slice(base.length));
+}
+
 export function isLocalUrl(url: string, host: string = self.location.host, origin: string = self.location.origin): boolean {
     // Empty url is considered local
     if (!url) {
@@ -129,12 +134,11 @@ export function isLocalUrl(url: string, host: string = self.location.host, origi
     }
     // Protocol-relative url is local if the host matches
     if (url.startsWith("//")) {
-        return url.startsWith("//" + host);
+        return isUrlUnder(url, "//" + host);
     }
-    // Absolute url is local if the origin matches
-    let r = new RegExp("^(?:[a-z]+:)?//", "i");
-    if (r.test(url)) {
-        return url.startsWith(origin);
+    // A url with a scheme (https:, mailto:) is local if the origin matches
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+        return isUrlUnder(url, origin);
     }
     // Root-relative and document-relative urls are always local
     return true;
@@ -163,8 +167,8 @@ export function trimLocalUrl(url: string, host: string = self.location.host, ori
 // Split the passed in array into arrays with at most maxChunkSize elements
 export function splitInChunks<T>(array: T[], maxChunkSize: number): T[][] {
     let chunks: T[][] = [];
-    while (array.length > 0) {
-        chunks.push(array.splice(0, maxChunkSize));
+    for (let start = 0; start < array.length; start += maxChunkSize) {
+        chunks.push(array.slice(start, start + maxChunkSize));
     }
     return chunks;
 }
@@ -419,16 +423,9 @@ export function deepCopy<T = any>(...sources: any[]): T {
 }
 
 export function isDeepEqual(obj1: unknown, obj2: unknown): boolean {
-    // Different types means different variables.
-    if (typeof obj1 !== typeof obj2) {
-        return false;
-    }
-    // If one of them is null or undefined, the equality check is trivial.
-    if (obj1 == null || obj2 == null) {
-        return obj1 === obj2;
-    }
-    if (!isPlainObject(obj1) && !Array.isArray(obj1)) {
-        // Not an object, so this is trivial.
+    // Only two arrays or two plain objects are compared by what they hold
+    const haveEntries = (Array.isArray(obj1) && Array.isArray(obj2)) || (isPlainObject(obj1) && isPlainObject(obj2));
+    if (!haveEntries) {
         return obj1 === obj2;
     }
 
@@ -438,7 +435,7 @@ export function isDeepEqual(obj1: unknown, obj2: unknown): boolean {
     }
     // If the entry count is the same, it's enough to check that the second object has each of the first's entries.
     for (const key of obj1Keys) {
-        if (!isDeepEqual((obj1 as Record<string, any>)[key], (obj2 as Record<string, any>)[key])) {
+        if (!Object.hasOwn(obj2, key) || !isDeepEqual((obj1 as Record<string, any>)[key], (obj2 as Record<string, any>)[key])) {
             return false;
         }
     }
@@ -522,13 +519,7 @@ export function uniqueId(obj: object): string {
 
 // args[0] is a string where the "%[number]" block will be replaced by the args[number]
 export function evaluateSprintf(...args: [string, ...any[]]): string {
-    let str = args[0];
-
-    for (let index = 1; index < args.length; index += 1) {
-        str = str.replaceAll("%" + index, args[index]);
-    }
-
-    return str;
+    return args[0].replace(/%([1-9]\d*)/g, (block, index) => index in args ? args[index] : block);
 }
 
 // TODO: should be done with String.padLeft
@@ -574,7 +565,8 @@ export function findFirstFreeVersion(suggestion: string, checkFunc: (str: string
 export function base64Encode(value: any, options: Base64Options = {}): string {
     const {jsonFormat = true} = options;
     if (jsonFormat) {
-        value = JSON.stringify(value);
+        // btoa takes no character past \xff, and JSON may write those as escapes
+        value = JSON.stringify(value)?.replace(/[\u0100-\uffff]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
     }
     return btoa(value);
 }

@@ -1,7 +1,7 @@
 import {BaseUIElement, UI, type UIChild, UIElement} from "../ui/UIBase";
 import {type Constructor} from "../base/Utils";
 import {type MarkupElement, MarkupParser} from "./MarkupParser";
-import {Link} from "../ui/primitives/Link";
+import {hasAllowedProtocol, Link} from "../ui/primitives/Link";
 import {Image} from "../ui/primitives/Image";
 import {StaticCodeHighlighter} from "../ui/CodeEditor";
 
@@ -175,10 +175,7 @@ const SafeUriEnhancer = <T extends Constructor<UIElement>>(BaseClass: T, attribu
     }
 
     static isSafeUri(uri: string): boolean {
-        return uri.indexOf(":") === -1 ||
-               uri.startsWith("http:") ||
-               uri.startsWith("https:") ||
-               uri.startsWith("mailto:");
+        return hasAllowedProtocol(uri, ["http:", "https:", "mailto:"]);
     }
 };
 

@@ -17,29 +17,29 @@ interface UrlBearingOptions extends LinkOptions {
     [key: string]: any;
 }
 
+// Whether a browser would open the url with one of the protocols, or it is relative, which may hold a colon too (/search?at=10:30)
+export function hasAllowedProtocol(url: string, allowedProtocols: string[]): boolean {
+    if (!url.includes(":")) {
+        return true;
+    }
+    try {
+        return allowedProtocols.includes(new URL(url, document.baseURI).protocol);
+    } catch {
+        return false;
+    }
+}
+
+// The options as they are, or a copy saying the url is invalid where no link should open it
 export function sanitizeUrlFromOptions<T extends UrlBearingOptions>(options: T, key: string): T {
     const rawURL = options[key];
 
-    if (!rawURL || !rawURL.includes(":")) {
+    if (!rawURL || hasAllowedProtocol(rawURL, ["http:", "https:", "mailto:", "tel:"])) {
         return options;
     }
 
-    const invalidateUrl = () => {
-        console.error("Invalid URL", rawURL);
-        (options as UrlBearingOptions)[key] = "";
-        options.value = options.label = options.alt = "[Invalid URL]";
-    };
-
-    try {
-        const url = new URL(rawURL);
-        if (["http:", "https:", "mailto:", "tel:"].indexOf(url.protocol) === -1) {
-            invalidateUrl();
-        }
-    } catch (e) {
-        invalidateUrl();
-    }
-
-    return options;
+    console.error("Invalid URL", rawURL);
+    const message = "[Invalid URL]";
+    return {...options, [key]: "", value: message, label: message, alt: message};
 }
 
 
@@ -86,7 +86,7 @@ export class Link<ExtraOptions = {}> extends UI.Primitive("a")<LinkOptions & Ext
             const {href, newTab, target} = this.options;
 
             const specialKeyPressed = event.shiftKey || event.ctrlKey || event.metaKey;
-            const unroutable = !href || !isLocalUrl(href);
+            const unroutable = !href || href.startsWith("#") || !isLocalUrl(href); // "#part" is a place in this page
 
             if (specialKeyPressed || unroutable || newTab || (target && target !== "_self")) {
                 // Leave it to the browser

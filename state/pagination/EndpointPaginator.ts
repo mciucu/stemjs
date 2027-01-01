@@ -30,9 +30,9 @@ export abstract class BasePaginator<T> extends Dispatchable {
     }
 
     setPageSize(pageSize: number) {
+        const firstEntryShown = this.getRange()[0]; // Read before the size changes, as the range is counted with it
         this.pageSize = pageSize;
-        const activePageIndex = this.lastPageLoaded ? this.getRange()[0] : 1;
-        this.fetchPage(Math.floor((activePageIndex + pageSize - 1) / pageSize));
+        this.fetchPage(Math.max(1, Math.ceil(firstEntryShown / pageSize)));
     }
 
     isLoading(): boolean {
@@ -106,7 +106,10 @@ export class EndpointPaginator<T extends StoreObject> extends BasePaginator<T> {
     // Fetches the page and returns the new objects
     // Catching errors is left to the upper layers
     async fetchPage(page: number | null = this.lastPageRequested, passErrors: boolean = true): Promise<T[]> {
-        page = Math.min(page ?? 1, this.getNumPages());
+        page ??= 1;
+        if (this.lastResponse) { // How many pages there are isn't known before it
+            page = Math.min(page, this.getNumPages());
+        }
 
         const request = {
             page,

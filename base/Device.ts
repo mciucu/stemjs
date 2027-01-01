@@ -5,22 +5,10 @@ type CoordinateReference = "client" | "page" | "screen";
 type CoordinateAxis = "X" | "Y";
 type CoordinateKey = `${CoordinateReference}${CoordinateAxis}`;
 
-// The vendor globals getBrowser tests for, each one absent from the DOM lib because no standard has them
+// A vendor's own, which no standard has and so the DOM lib doesn't declare
 declare global {
-    interface Window {
-        opr?: {addons?: unknown};
-        opera?: unknown;
-        InstallTrigger?: unknown;
-        StyleMedia?: unknown;
-        chrome?: {webstore?: unknown};
-    }
-
     interface Navigator {
         msMaxTouchPoints?: number;
-    }
-
-    interface Document {
-        documentMode?: number;
     }
 }
 
@@ -105,24 +93,25 @@ export function getEventY(event: EventWithCoordinates, reference: CoordinateRefe
 }
 
 export function getBrowser(): BrowserName {
-    // TODO: should try to use navigator
-    if ((window.opr && window.opr.addons) || !!window.opera || navigator.userAgent.indexOf(' OPR/') >= 0) {
+    const {userAgent} = navigator;
+    // Opera and Edge name Chrome too, and Chrome names Safari, so each is looked for before the one it names
+    if (/ OPR\/|Opera/.test(userAgent)) {
         return "Opera";
     }
-    if (typeof window.InstallTrigger !== 'undefined') {
-        return "Firefox";
-    }
-    if (Object.prototype.toString.call(window.HTMLElement).indexOf('Constructor') > 0) {
-        return "Safari";
-    }
-    if (document.documentMode) {
-        return "Internet Explorer";
-    }
-    if (window.StyleMedia) {
+    if (/Edge?\/|EdgA\/|EdgiOS\//.test(userAgent)) {
         return "Edge";
     }
-    if (window.chrome && window.chrome.webstore) {
+    if (/Firefox\//.test(userAgent)) {
+        return "Firefox";
+    }
+    if (/Chrome\//.test(userAgent)) {
         return "Chrome";
+    }
+    if (/Safari\//.test(userAgent)) {
+        return "Safari";
+    }
+    if (/MSIE |Trident\//.test(userAgent)) {
+        return "Internet Explorer";
     }
     return "Unknown";
 }

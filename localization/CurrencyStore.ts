@@ -40,7 +40,7 @@ export class Currency extends BaseStore("Currency") {
     }
 
     isMainUnitAmount(amount: number): boolean {
-        return amount >= 10 ** this.decimalDigits;
+        return Math.abs(amount) >= 10 ** this.decimalDigits;
     }
 
     // Returns as an integer the number main units (ex. dollars)

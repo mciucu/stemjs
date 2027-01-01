@@ -1,5 +1,5 @@
 import {type BaseUIElement, TextUIElement, UI} from "./UIBase";
-import {dashCase, isFunction, isNumber, isString} from "../base/Utils";
+import {dashCase, isFunction, isNumber, isString, toArray} from "../base/Utils";
 import {NodeAttributes, styleValueWithUnit} from "./NodeAttributes";
 
 // The counter every generated class and keyframe name is numbered from
@@ -38,6 +38,13 @@ interface KeyframeElementOptions extends StyleElementOptions {
 export function cssPropertyName(key: string): string {
     const dashed = dashCase(key);
     return dashed !== key && /^(webkit|moz|ms)-/.test(dashed) ? "-" + dashed : dashed;
+}
+
+// One attribute as a rule writes it: nothing for null, and an array once for each of its values
+function styleAttributeText(key: string, value: StyleAttributeValue): string {
+    const property = cssPropertyName(key);
+    const values = toArray(isFunction(value) ? value() : value);
+    return values.map(entry => property + ":" + styleValueWithUnit(property, entry) + ";").join("");
 }
 
 // A selector list's parts: split at the commas that are outside brackets, parentheses and quotes
@@ -115,29 +122,8 @@ export class StyleInstance extends TextUIElement<StyleInstanceOptions> {
 
     getValue(): string {
         let str = this.options.selector + "{";
-        for (let [key, value] of this.attributes) {
-            if (typeof value === "function") {
-                value = value();
-            }
-            // Ignore keys with null or undefined value
-            if (value == null) {
-                continue;
-            }
-
-            key = cssPropertyName(key);
-
-            // A number for a size is in pixels, but a small line height (styleValueWithUnit)
-            value = styleValueWithUnit(key, value);
-
-            const buildKeyValue = (key: string, value: StyleAttributeValue): string => key + ":" + value + ";";
-
-            if (Array.isArray(value)) {
-                for (const v of value) {
-                    str += buildKeyValue(key, v);
-                }
-            } else {
-                str += buildKeyValue(key, value);
-            }
+        for (const [key, value] of this.attributes) {
+            str += styleAttributeText(key, value);
         }
         return str + "}";
     }
@@ -189,9 +175,17 @@ export class StyleElement<ExtraOptions = {}> extends UI.Primitive("style")<Extra
 // TODO: figure out how to work with animation frames, this only creates a wrapper class
 export class DynamicStyleElement extends StyleElement<DynamicStyleElementOptions> {
     className?: string;
+    // The element its rules were put in, its sheet's. A #field, as JSON.stringify of a rule would follow any other to the whole sheet
+    #holder?: StyleElement;
 
     toString(): string {
         return this.getClassName();
+    }
+
+    // Puts its rules in another element, where setStyle then changes them
+    putIn(holder: StyleElement): void {
+        this.#holder = holder;
+        holder.appendChildren(this.render());
     }
 
     // Overwrite valueOf, so when using the + operator should seamlessly concatenate to create a valid className
@@ -264,9 +258,26 @@ export class DynamicStyleElement extends StyleElement<DynamicStyleElementOptions
     }
 
     setStyle(key: string, value: StyleAttributeValue): void {
-        if (this.options.style && typeof this.options.style === 'object') {
-            (this.options.style as StyleAttributes)[key] = value;
-            (this.children[0] as StyleInstance).setAttribute(key, value);
+        const {style} = this.options;
+        if (!style || typeof style !== "object") {
+            return;
+        }
+        (style as StyleAttributes)[key] = value;
+
+        const holder = this.#holder;
+        if (!holder) {
+            if (this.node) {
+                this.redraw();
+            }
+            return;
+        }
+        // Found among the other rules' instances, or made: a rule with only nested ones has none of its own
+        const selector = this.getSelector();
+        const instance = (holder.children as StyleInstance[]).find(child => child.options?.selector === selector);
+        if (instance) {
+            instance.setAttribute(key, value);
+        } else {
+            holder.appendChild(new StyleInstance({selector, key: selector, attributes: {[key]: value}}));
         }
     }
 
@@ -297,15 +308,8 @@ export class KeyframeElement extends StyleElement<KeyframeElementOptions> {
 
     getValue(style: StyleAttributes): string {
         let str = "{";
-        for (let key in style) {
-            let value = style[key];
-            if (typeof value === "function") {
-                value = value();
-            }
-            if (value == null) {
-                continue;
-            }
-            str += cssPropertyName(key) + ":" + value + ";";
+        for (const key in style) {
+            str += styleAttributeText(key, style[key]);
         }
         return str + "}";
     }

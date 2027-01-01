@@ -17,6 +17,11 @@ interface ModifierOptions<Context> extends TransitionOptions<Context> {
 // A list is a transition to everything that holds one: it answers every method the elements are asked for
 export type TransitionLike = Transition | TransitionList;
 
+// How far along something is, 1 once it ended, which one of no length does as it starts
+function getElapsedFraction(elapsed: number, length: number): number {
+    return elapsed >= length ? 1 : elapsed / length;
+}
+
 export class Transition<Context = any> {
     func: (t: number, context: Context) => void;
     context: Context;
@@ -66,7 +71,7 @@ export class Transition<Context = any> {
     }
 
     getFraction(now: number = Date.now()): number {
-        return Math.min((now - this.startTime) / this.getLength(), 1);
+        return getElapsedFraction(now - this.startTime, this.getLength());
     }
 
     start(now: number = Date.now()): this {
@@ -261,21 +266,12 @@ export class TransitionList {
     }
 
     push(transition: TransitionLike, forceFinish: boolean = true): this {
-        transition.setStartTime(this.getLength());
-        for (let i = 0; i < transition.dependsOn.length; i += 1) {
-            if (transition.dependsOn[i].getEndTime() > transition.startTime) {
-                console.error(transition.toString() + "\ndepends on\n" + transition.dependsOn[i].toString() + "\n" + "which ends after its start!");
-            }
-        }
-        if (forceFinish) {
-            transition.forceFinish();
-        }
-        this.transitions.push(transition);
-        return this;
+        transition.setStartTime(this.getEndTime());
+        return this.add(transition, forceFinish);
     }
 
     getFraction(now: number = Date.now()): number {
-        return Math.min((now - this.startTime) / this.getLength(), 1);
+        return getElapsedFraction(now - this.startTime, this.getLength());
     }
 
     setStartTime(startTime: number): void {
@@ -399,7 +395,7 @@ export class TransitionList {
     }
 
     getEndTime(): number {
-        let endTime = 0;
+        let endTime = this.startTime; // An empty list ends as it starts
         for (let i = 0; i < this.transitions.length; i += 1) {
             const transitionEndTime = this.transitions[i].getEndTime();
             if (transitionEndTime > endTime) {

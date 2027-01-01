@@ -61,7 +61,7 @@ export const Pluginable = function <T extends new (...args: any[]) => object>(Ba
         removePlugin(pluginName: string | { pluginName(): string }): void {
             const plugin = this.getPlugin(pluginName);
             if (plugin) {
-                plugin.remove!(this);
+                plugin.remove?.(this);
                 this.plugins!.delete(plugin.name());
             } else {
                 console.error("Can't remove plugin ", pluginName);

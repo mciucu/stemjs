@@ -83,12 +83,9 @@ export class Theme extends Dispatchable {
         super();
         this.name = name;
         this.baseTheme = baseTheme;
-        this.properties = {
-            theme: this,
-            ...props,
-        };
-
+        this.properties = {theme: this};
         this.propTypes = {};
+        this.setProperties(props || {}, false);
 
         // The proxy resolves each value as it is read, so what it presents is the resolved form of its target
         this.props = new Proxy(this.properties, {

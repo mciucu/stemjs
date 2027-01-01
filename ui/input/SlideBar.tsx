@@ -3,7 +3,6 @@ import {type ElementOptions, type StyleObject, UI, UIElement, type NodeAttribute
 import {ProgressBar} from "../ProgressBar";
 import {Orientation, type OrientationType} from "../Constants";
 import {Device} from "../../base/Device";
-import {getOffset} from "../Utils";
 
 // TODO This should extend an input
 interface SlideBarOptions {
@@ -79,17 +78,15 @@ export class SlideBar<ExtraOptions = {}> extends Draggable(UIElement) {
     }
 }
 
-// The aliases a caller may write instead, which setOptions normalizes into size and barSize
+// Other names for size and barSize, not kept among the options, or an old one would stand against a size given later
 interface HorizontalSlideBarOptions {
     width?: number;
     barWidth?: number;
 }
 
 export class HorizontalSlideBar extends SlideBar<HorizontalSlideBarOptions> {
-    setOptions(options: typeof this.options) {
-        options.size = options.size || options.width || 100;
-        options.barSize = options.barSize || options.barWidth || 5;
-        super.setOptions(options);
+    setOptions({width, barWidth, ...options}: typeof this.options) {
+        super.setOptions({...options, size: width || options.size || 100, barSize: barWidth || options.barSize || 5});
     }
 
     getProgressBarStyle() {
@@ -120,7 +117,7 @@ export class HorizontalSlideBar extends SlideBar<HorizontalSlideBarOptions> {
     getDragConfig() {
         return {
             onStart: (event: MouseEvent | TouchEvent) => {
-                this.setValue((Device.getEventX(event) - getOffset(this.progressBar)[this.getOrientationAttribute()]) / this.options.size);
+                this.setValue((Device.getEventX(event) - this.progressBar.node.getBoundingClientRect().left) / this.options.size);
             },
             onDrag: (deltaX: number, deltaY: number) => {
                 this.setValue(this.options.value + deltaX / this.options.size);
@@ -136,10 +133,8 @@ interface VerticalSlideBarOptions {
 }
 
 export class VerticalSlideBar extends SlideBar<VerticalSlideBarOptions> {
-    setOptions(options: typeof this.options) {
-        options.size = options.size || options.height || 100;
-        options.barSize = options.barSize || options.barHeight || 5;
-        super.setOptions(options);
+    setOptions({height, barHeight, ...options}: typeof this.options) {
+        super.setOptions({...options, size: height || options.size || 100, barSize: barHeight || options.barSize || 5});
     }
 
     getProgressBarStyle() {
@@ -170,7 +165,7 @@ export class VerticalSlideBar extends SlideBar<VerticalSlideBarOptions> {
     getDragConfig() {
         return {
             onStart: (event: MouseEvent | TouchEvent) => {
-                this.setValue((Device.getEventY(event) - getOffset(this.progressBar)[this.getOrientationAttribute()]) / this.options.size);
+                this.setValue((Device.getEventY(event) - this.progressBar.node.getBoundingClientRect().top) / this.options.size);
             },
             onDrag: (deltaX: number, deltaY: number) => {
                 this.setValue(this.options.value + deltaY / this.options.size);

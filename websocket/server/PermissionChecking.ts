@@ -127,6 +127,10 @@ export class RPCCaller extends Dispatchable {
                 throw new Error(`RPC answered ${response.status}`);
             }
             answered = (await response.json() as QueryResponse).queries;
+            // Matched to the queries by their order, so with one missing none can be trusted
+            if (!Array.isArray(answered) || answered.length !== batch.length) {
+                throw new Error(`RPC answered ${answered?.length ?? 0} of ${batch.length} queries`);
+            }
         } catch (error) {
             this.stats.numFailedRequests += batch.length;
             for (const pending of batch) {
@@ -135,11 +139,12 @@ export class RPCCaller extends Dispatchable {
             return;
         }
         batch.forEach((pending, index) => {
-            if (answered[index].error) {
+            const answer = answered[index];
+            if (!answer || answer.error) {
                 this.stats.numFailedRequests += 1;
                 pending.reject(new Error(`RPC ${pending.query.type} failed`));
             } else {
-                pending.resolve(answered[index].response);
+                pending.resolve(answer.response);
             }
         });
     }

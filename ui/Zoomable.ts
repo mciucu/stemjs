@@ -10,10 +10,7 @@ interface ZoomEvent {
     rawEvent: Event;
 }
 
-interface ZoomListener {
-    handler: CleanupJobs;
-    callback: (event: ZoomEvent) => void;
-}
+type ZoomListener = (event: ZoomEvent) => void;
 
 interface TouchCentroid {
     x: number;
@@ -129,7 +126,7 @@ export const Zoomable = <T extends Constructor<UIElement>>(BaseClass: T) => clas
 
     static EVENT_HANDLERS: ZoomEventHandler[] = [WheelZoomEventHandler, PinchZoomEventHandler];
 
-    private _zoomListeners: ZoomListener[] = [];
+    private zoomListenerHandlers = new Map<ZoomListener, CleanupJobs>();
     declare options: InstanceType<T>["options"] & {
         zoomLevel?: number;
         minZoomLevel?: number;
@@ -158,31 +155,25 @@ export const Zoomable = <T extends Constructor<UIElement>>(BaseClass: T) => clas
         this.dispatch("setZoomLevel", zoomLevel);
     }
 
-    addZoomListener(callback: (event: ZoomEvent) => void, unit: number = 200): CleanupJobs {
-        if (this._zoomListeners.find(listener => listener.callback === callback)) {
+    addZoomListener(callback: ZoomListener, unit: number = 200): CleanupJobs {
+        if (this.zoomListenerHandlers.has(callback)) {
             console.warn("Trying to add a listener twice!", callback);
             return new CleanupJobs([]);
         }
-        let eventHandlers: CleanupHandle[] = [];
+        const handler = new CleanupJobs();
         for (const EventHandlerClass of this.constructor.EVENT_HANDLERS) {
-            eventHandlers.push(new EventHandlerClass(this,
+            handler.add(new EventHandlerClass(this,
                 (event: Event, delta: number) => callback(generateZoomEvent(event, delta, unit))
             ));
         }
-        const listener: ZoomListener = {
-            handler: new CleanupJobs(eventHandlers),
-            callback
-        };
-        this._zoomListeners.push(listener);
-        return listener.handler;
+        // However the listener ends (its handle, removeZoomListener, the node gone), it may be added again
+        handler.add(() => this.zoomListenerHandlers.delete(callback));
+        this.zoomListenerHandlers.set(callback, handler);
+        this.addCleanupJob(handler);
+        return handler;
     }
 
-    removeZoomListener(callback: (event: ZoomEvent) => void): void {
-        const listener = this._zoomListeners.find(listener => listener.callback === callback);
-        if (!listener) {
-            return;
-        }
-        listener.handler.cleanup();
-        this._zoomListeners.splice(this._zoomListeners.indexOf(listener), 1);
+    removeZoomListener(callback: ZoomListener): void {
+        this.zoomListenerHandlers.get(callback)?.cleanup();
     }
 };

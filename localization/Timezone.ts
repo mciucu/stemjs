@@ -102,7 +102,7 @@ export class Timezone extends BaseEnum<TimezoneConfig> {
     convertToUTC(date: StemDate = new StemDate()): StemDate {
         const dateCopy = new StemDate(date);
         // TODO @Mihai this is not 100% correct, might be off by an hour during dailight savings change. Ok for now.
-        const timezoneOffset = dateCopy.diff(this.convertFromUTC(dateCopy));
+        const timezoneOffset = dateCopy.diff(this.convertFromUTC(dateCopy), false);
         return dateCopy.add(timezoneOffset);
     }
 }

@@ -109,7 +109,7 @@ export class StemDate extends BaseDate {
     }
 
     clone(): StemDate {
-        return new this.constructor(this.getTime());
+        return this.constructor.fromUnixMilliseconds(this.getTime()); // The constructor would read a time in 1970 as seconds
     }
 
     toUnix(): number {
@@ -138,16 +138,7 @@ export class StemDate extends BaseDate {
             return this.equals(date);
         }
 
-        timeUnit = TimeUnit.toTimeUnit(timeUnit);
-        const stemDate = this.constructor.toDate(date);
-        let diff = this.diff(stemDate);
-        if (diff.toMilliseconds() >= 2 * timeUnit.getMilliseconds()) {
-            // If the distance between the two dates is more than 2 standard lengths of the time unit
-            // This would be wrong if you would have time unit that can sometimes last more than twice their canonical duration
-            // Works correctly for all implemented time units
-            return false;
-        }
-        return this.get(timeUnit) == stemDate.get(timeUnit);
+        return this.clone().roundDown(timeUnit).equals(StemDate.toDate(date).clone().roundDown(timeUnit));
     }
 
     isAfter(date: DateInput) {
@@ -184,8 +175,14 @@ export class StemDate extends BaseDate {
         }
 
         const dateMethodSuffix = timeUnit.dateMethodSuffix;
+        const dayInMonth = this.getDate();
         const currentValue = (this as any)["get" + dateMethodSuffix]();
         (this as any)["set" + dateMethodSuffix](currentValue + count);
+
+        // Date runs on into the next month where the one arrived at has no such day (a month after January 31): back to its last day
+        if (timeUnit !== TimeUnit.DAY && this.getDate() !== dayInMonth) {
+            this.setDate(0);
+        }
 
         return this;
     }
@@ -229,9 +226,22 @@ export class StemDate extends BaseDate {
         }
     }
 
+    // The start of the unit the date is in, a week starting on Sunday
     roundDown(timeUnit: TimeUnit) {
-        let curUnit: TimeUnit | null = TimeUnit.toTimeUnit(timeUnit);
-        // TODO: this is wrong for semester, etc, should be different then
+        timeUnit = TimeUnit.toTimeUnit(timeUnit);
+
+        if (timeUnit === TimeUnit.WEEK) {
+            this.setDate(this.getDate() - this.getWeekDay());
+        } else if (timeUnit === TimeUnit.MONTH) {
+            this.setDate(1);
+        } else if (timeUnit === TimeUnit.YEAR) {
+            this.setMonth(0, 1);
+        } else if (timeUnit.baseUnit === TimeUnit.MONTH) {
+            this.setMonth(this.get(timeUnit) * timeUnit.multiplier, 1);
+        }
+
+        // A unit of days is at its first day by now, which starts as any day does
+        let curUnit: TimeUnit | null = timeUnit.isVariable() ? TimeUnit.DAY : timeUnit;
         while (curUnit = curUnit.baseUnit) {
             curUnit.setDateValue(this, 0);
         }
@@ -349,6 +359,23 @@ export class StemDate extends BaseDate {
         return (this.getDayInYear() - this.getWeekDay()) / 7;
     }
 
+    // For get(), as Date has none of these: each counted from 0 in its year, a new week starting on Sunday
+    getWeek() {
+        return Math.floor((this.getDayInYear() + 6 - this.getWeekDay()) / 7);
+    }
+
+    getQuarter() {
+        return Math.floor(this.getMonth() / TimeUnit.QUARTER.multiplier);
+    }
+
+    getTrimester() {
+        return Math.floor(this.getMonth() / TimeUnit.TRIMESTER.multiplier);
+    }
+
+    getSemester() {
+        return Math.floor(this.getMonth() / TimeUnit.SEMESTER.multiplier);
+    }
+
     getStartOfDay() {
         return new StemDate(this.getFullYear(), this.getMonth(), this.getDate());
     }
@@ -411,8 +438,8 @@ export class StemDate extends BaseDate {
         ["SSS", date => padNumber(date.getMilliseconds(), 3)],
         ["ms", date => padNumber(date.getMilliseconds(), 3)],
 
-        ["aa", date => date.getHours() > 12 ? "pm" : "am"],
-        ["AA", date => date.getHours() > 12 ? "PM" : "AM"],
+        ["aa", date => date.getHours() >= 12 ? "pm" : "am"],
+        ["AA", date => date.getHours() >= 12 ? "PM" : "AM"],
 
         ["LL", date => date.format("MMMM Do, YYYY")],
     ]);

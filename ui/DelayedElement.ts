@@ -4,7 +4,9 @@ import {UIElement, type UIChild} from "./UIBase";
 export const DelayedElement = <T extends new (...args: any[]) => UIElement<any, any, any, any>>(BaseClass: T) => class DelayedElement extends BaseClass {
     // Read by subclasses deciding what to render before the load lands
     protected _loaded: boolean = false;
-    private _executedMount: boolean = false;
+    // The node onDelayedMount last ran for: an element mounted again has another
+    private delayedMountNode?: HTMLElement | SVGElement;
+
     applyNodeAttributesNotLoaded(): void {
         super.applyNodeAttributes();
     }
@@ -46,8 +48,12 @@ export const DelayedElement = <T extends new (...args: any[]) => UIElement<any, 
             return;
         }
         super.redraw();
-        if (!this._executedMount) {
-            this._executedMount = true;
+        this.ensureDelayedMount();
+    }
+
+    ensureDelayedMount(): void {
+        if (this.delayedMountNode !== this.node) {
+            this.delayedMountNode = this.node;
             this.onDelayedMount();
         }
     }
@@ -77,7 +83,10 @@ export const DelayedElement = <T extends new (...args: any[]) => UIElement<any, 
     }
 
     onMount(): void {
-        // Nothing to be done here
+        // Loaded before it was mounted, or mounted again: no load is on its way to run it
+        if (this._loaded) {
+            this.ensureDelayedMount();
+        }
     }
 
     onDelayedMount(): void {

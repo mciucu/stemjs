@@ -38,8 +38,12 @@ export const FullScreenable = function <T extends new (...args: any[]) => UIElem
 
         enterFullScreen(): void {
             this.attachEnterFullscreenHandler();
-            this.node!.requestFullscreen().then();
             this._expectingFullScreen = true;
+            this.node!.requestFullscreen().catch(error => {
+                // Refused: the next change of the page's full screen isn't this element's
+                this._expectingFullScreen = false;
+                throw error;
+            });
         }
 
         setFullScreenStyle(): void {

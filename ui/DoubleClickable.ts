@@ -30,7 +30,12 @@ export const DoubleClickable = <T extends new (...args: any[]) => DoubleClickabl
     }
 
     ensureClickListener(): void {
-        this.uniqueClickListener = this.uniqueClickListener || super.addClickListener((...args: any[]) => {
+        if (this.uniqueClickListener) {
+            return;
+        }
+        // It goes with the node, so an element mounted again adds its own
+        this.addCleanupJob(() => this.uniqueClickListener = null);
+        this.uniqueClickListener = super.addClickListener((...args: any[]) => {
             const haveDoubleClickListeners = this.getDispatcher(DOUBLE_CLICK_EVENT, false)?.listeners?.length > 0;
             const doubleClickTimeout = haveDoubleClickListeners ? (this.options.doubleClickTimeout || 250) : 0;
             const currentTime = Date.now();

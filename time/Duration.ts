@@ -203,6 +203,9 @@ export class Duration {
                 this[key] = durationObj[key];
             }
         }
+        if (durationObj.isVariable()) {
+            this.relativeDuration = true;
+        }
         return this;
     }
 
@@ -244,9 +247,16 @@ export class Duration {
         return new Duration(this);
     }
 
-    // The primitive value
+    // In milliseconds, a unit of variable length at its usual one (a month as 30 days)
     valueOf(): number {
-        return this.milliseconds || 0;
+        let total = 0;
+        for (const key in this) {
+            const timeUnit = TimeUnit.CANONICAL[key as TimeUnitKey];
+            if (timeUnit) {
+                total += (this[key] || 0) * timeUnit.getMilliseconds();
+            }
+        }
+        return total;
     }
 
     toNanoseconds(): number {

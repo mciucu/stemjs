@@ -167,25 +167,8 @@ export class SVGCircleArc extends SVGPath {
         var angleDiff = endAngle - startAngle + (endAngle < startAngle ? (2 * Math.PI) : 0);
         var startPoint = math.polarToCartesian(startAngle, radius, center);
         var endPoint = math.polarToCartesian(endAngle, radius, center);
-        var sweepFlag: number;
-        var largeArcFlag: number;
-
-        // Set largeArcFlag and sweepFlag
-        if (angleDiff <= Math.PI) {
-            largeArcFlag = 0;
-            if (math.crossProduct(startPoint, endPoint, center) <= 0) {
-                sweepFlag = 0;
-            } else {
-                sweepFlag = 1;
-            }
-        } else {
-            largeArcFlag = 1;
-            if (math.crossProduct(startPoint, endPoint, center) <= 0) {
-                sweepFlag = 1;
-            } else {
-                sweepFlag = 0;
-            }
-        }
+        const largeArcFlag = angleDiff <= Math.PI ? 0 : 1;
+        const sweepFlag = 1; // The way angles grow, as it is drawn from the start angle to the end one
 
         return "M " + startPoint.x + " " + startPoint.y +
             " A " + radius + " " + radius + " 0 " + largeArcFlag + " " + sweepFlag + " " +

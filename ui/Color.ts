@@ -145,6 +145,56 @@ export const COLORS_BY_NAME: {[key: string]: string} = {
 type ColorInput = string | Color | number[];
 type RGBAArray = [number, number, number, number];
 
+const HEX_COLOR_REGEXP = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/;
+const COLOR_NUMBER = "([-+]?\\d*\\.?\\d+(?:%|deg)?)";
+// "rgba(255, 0, 0, 0.5)", "hsl(120, 100%, 50%)", or with spaces ("rgb(255 0 0 / 50%)")
+const COLOR_FUNCTION_REGEXP = new RegExp(`^(rgb|hsl)a?\\s*\\(\\s*${COLOR_NUMBER}[\\s,]+${COLOR_NUMBER}[\\s,]+${COLOR_NUMBER}(?:[\\s,/]+${COLOR_NUMBER})?\\s*\\)$`);
+
+// A percentage is a part of the whole, any other number is as written
+function parseColorNumber(text: string, whole: number): number {
+    const value = parseFloat(text);
+    return text.endsWith("%") ? value * whole / 100 : value;
+}
+
+// The hue in degrees, the saturation and lightness from 0 to 1
+function hslToRgb(hue: number, saturation: number, lightness: number): [number, number, number] {
+    const reach = saturation * Math.min(lightness, 1 - lightness);
+    const channel = (offset: number): number => {
+        const position = (((offset + hue / 30) % 12) + 12) % 12;
+        return Math.round(255 * (lightness - reach * Math.max(-1, Math.min(position - 3, 9 - position, 1))));
+    };
+    return [channel(0), channel(8), channel(4)];
+}
+
+// Null for a text that isn't a colour it knows
+function parseColorText(text: string): RGBAArray | null {
+    text = text.trim().toLowerCase();
+    if (text === "transparent") {
+        return [0, 0, 0, 0];
+    }
+    if (COLORS_BY_NAME.hasOwnProperty(text)) {
+        text = COLORS_BY_NAME[text];
+    }
+
+    const hex = text.match(HEX_COLOR_REGEXP);
+    if (hex) {
+        const digits = hex[1].length <= 4 ? hex[1].replace(/./g, "$&$&") : hex[1]; // "f80" is "ff8800"
+        const [red, green, blue, alpha = 255] = digits.match(/../g)!.map(pair => parseInt(pair, 16));
+        return [red, green, blue, alpha / 255];
+    }
+
+    const match = text.match(COLOR_FUNCTION_REGEXP);
+    if (!match) {
+        return null;
+    }
+    const [, name, first, second, third, alphaText = "1"] = match;
+    const alpha = parseColorNumber(alphaText, 1);
+    if (name === "rgb") {
+        return [parseColorNumber(first, 255), parseColorNumber(second, 255), parseColorNumber(third, 255), alpha];
+    }
+    return [...hslToRgb(parseFloat(first), parseFloat(second) / 100, parseFloat(third) / 100), alpha];
+}
+
 /*
  * This class contains methods for operating with colors. Its objects are kept in hsva format with normalized
  * attributes (each attribute has value between 0 and 1 inclusive), and can be converted from/to rgba.
@@ -168,73 +218,17 @@ export class Color {
     }
 
     /*
-     * @param color A color string of the types: native name, hex3, hex6, rgb, rgba, hsl, hsla
-     *              or a Color object, or a hsla color array
+     * @param color A color string of the types: native name, transparent, hex3, hex6 (or with an alpha: hex4, hex8),
+     *              rgb, rgba, hsl, hsla, or a Color object, or an rgba color array. Black for any other string
      */
     static parseColor(color: ColorInput): RGBAArray {
         if (color instanceof Color) {
             return color.color;
         } else if (color instanceof Array) {
             // Add the alpha parameter at the end
-            if (color.length === 3) {
-                color.push(1);
-            }
-            return color as RGBAArray;
+            return (color.length === 3 ? [...color, 1] : color) as RGBAArray;
         }
-
-        color = (color as string).trim().toLowerCase();
-
-        // Check if color is given by name
-        if (COLORS_BY_NAME.hasOwnProperty(color)) {
-            color = COLORS_BY_NAME[color];
-        }
-
-        let values: RGBAArray = [0, 0, 0, 1];
-
-        // Check for hex3 (e.g. "#f00")
-        let hex3 = color.match(/^#([0-9a-f]{3})$/i);
-        if (hex3) {
-            values = [
-                parseInt(hex3[1].charAt(0), 16) * 0x11,
-                parseInt(hex3[1].charAt(1), 16) * 0x11,
-                parseInt(hex3[1].charAt(2), 16) * 0x11,
-                1
-            ] as RGBAArray;
-        }
-
-        // Check for hex6 (e.g. "#ff0000")
-        let hex6 = color.match(/^#([0-9a-f]{6})$/i);
-        if (hex6) {
-            values = [
-                parseInt(hex6[1].substr(0, 2), 16),
-                parseInt(hex6[1].substr(2, 2), 16),
-                parseInt(hex6[1].substr(4, 2), 16),
-                1
-            ] as RGBAArray;
-        }
-
-        // Check for rgba (e.g. "rgba(255, 0, 0, 0.5)")
-        let rgba = color.match(/^rgba\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+\.?\d*)\s*\)$/i);
-        if (rgba) {
-            values = [
-                parseInt(rgba[1]),
-                parseInt(rgba[2]),
-                parseInt(rgba[3]),
-                parseFloat(rgba[4])
-            ] as RGBAArray;
-        }
-
-        // Check for rgb (e.g. "rgb(255, 0, 0)")
-        let rgb = color.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
-        if (rgb) {
-            values = [
-                parseInt(rgb[1]),
-                parseInt(rgb[2]),
-                parseInt(rgb[3]),
-                1
-            ] as RGBAArray;
-        }
-        return values;
+        return parseColorText(color as string) ?? [0, 0, 0, 1];
     }
 
     // TODO: this should be implemented as a factory that generates an interpolator object, that just takes in a t
@@ -307,11 +301,14 @@ export function darken(color: ColorInput, amount: number): string {
 }
 
 
-const COLOR_MATCHER_REGEXP = new RegExp(`(#[0-9a-f]{6}|#[0-9a-f]{3}|rgba\\s*\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d*\\.?\\d*\\s*\\)|rgb\\s*\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*\\))|${Object.keys(COLORS_BY_NAME).sort((a,b) => b.length - a.length).join("|")}`, "gi");
+const COLOR_MATCHER_REGEXP = new RegExp(`(#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})|(?:rgb|hsl)a?\\s*\\([^()]*\\))|${Object.keys(COLORS_BY_NAME).sort((a,b) => b.length - a.length).join("|")}`, "gi");
 
 function saturateColor(color: ColorInput, saturate: number): string {
     const rgba = Color.parseColor(color);
     const rgb = rgba.slice(0, 3);
+    if (Math.max(...rgb) === Math.min(...rgb)) {
+        return Color.convertToRgba(rgba); // A grey has no hue to bring out
+    }
     const maxValueIndex = rgb.findIndex(x => x === Math.max(...rgb));
     const minValueIndex = rgb.findIndex((x, i) => x === Math.min(...rgb) && i !== maxValueIndex);
     const midValueIndex = 3 - minValueIndex - maxValueIndex;
@@ -351,7 +348,7 @@ function enhanceColor(color: ColorInput, amount: number, saturate: number): stri
 
 // gamma: [-1,1], saturate: [-1,1] (you can also try bigger values, seems to be working fine, heh)
 export function enhance(colorContainingString: string, gamma: number, saturate: number = 0): string {
-    return colorContainingString.replace(COLOR_MATCHER_REGEXP, color => enhanceColor(color, gamma, saturate));
+    return colorContainingString.replace(COLOR_MATCHER_REGEXP, color => parseColorText(color) ? enhanceColor(color, gamma, saturate) : color);
 }
 
 export function autoenhance(color: ColorInput): string {

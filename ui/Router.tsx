@@ -17,6 +17,7 @@ export interface ChangeURLOptions {
     replaceHistory?: boolean;
     forceElementUpdate?: boolean;
     keepSearchParams?: boolean;
+    keepHash?: boolean;
 }
 
 // A route that captures the whole part rather than ARG_KEY slots answers with the bare string
@@ -145,8 +146,11 @@ export class Router extends Switcher {
         } else if (options.keepSearchParams) {
             url += location.search;
         }
+        if (options.keepHash) {
+            url += location.hash;
+        }
 
-        if (url === window.location.pathname && !options.forceElementUpdate) {
+        if (url === location.pathname && !location.search && !options.forceElementUpdate) {
             // We're already here
             return;
         }
@@ -172,8 +176,12 @@ export class Router extends Switcher {
     }
 
     static onPopState(): void {
-        this.changeURL(this.parseURL(this.getCurrentPath()), {replaceHistory: true, forceElementUpdate: true,
-            keepSearchParams: true});
+        this.changeURL(this.parseURL(this.getCurrentPath()), {
+            replaceHistory: true,
+            forceElementUpdate: true,
+            keepSearchParams: true,
+            keepHash: !this.useLocalHistory,
+        });
         Dispatcher.Global.dispatch("externalURLChange");
     }
 

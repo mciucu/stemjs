@@ -799,6 +799,8 @@ export class UIElement<
                             this.options[key](...args, this);
                         }
                     };
+                    // The listener goes with the node, so an element mounted again adds it again
+                    this.addCleanupJob(() => this[handlerMethodName] = undefined);
 
                     // Actually add the listener
                     if (haveListenerMethod) {
@@ -840,6 +842,7 @@ export class UIElement<
             return;
         }
 
+        this.children = []; // Mounted again, those drawn before lost their nodes along with this element's
         this.createNode();
         this.redraw();
 

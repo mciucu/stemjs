@@ -42,7 +42,7 @@ export class Deque<T> {
             if (optimalOffset < this.offset) {
                 this.values.fill(undefined, optimalOffset + this._length, this.offset + this._length);
             } else {
-                this.values.fill(undefined, this.offset + this._length, optimalOffset + this._length);
+                this.values.fill(undefined, this.offset, optimalOffset);
             }
             this.offset = optimalOffset;
         }

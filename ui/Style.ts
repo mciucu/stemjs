@@ -240,7 +240,7 @@ class StyleSheet extends Dispatchable {
 
         let element = new DynamicStyleElement(elementOptions);
         this.elements.add(element);
-        this.styleElement!.appendChildren(element.render());
+        element.putIn(this.styleElement!);
         return element;
     }
 
@@ -271,11 +271,17 @@ class StyleSheet extends Dispatchable {
         refreshWrittenRules(this);
 
         for (const key of Object.keys(this)) {
-            if ((this as any)[key] instanceof DynamicStyleElement) {
-                // The rule's record (decorators/Style.ts), on the prototype of the class that declares it
+            const rule = (this as any)[key];
+            // The rule's record (decorators/Style.ts), on the prototype of the class that declares it
+            if (rule instanceof DynamicStyleElement) {
                 const record = (this as any)["__style__" + key];
                 if (record) {
-                    (this as any)[key].options.style = record.styleFor(this);
+                    rule.options.style = record.styleFor(this);
+                }
+            } else if (rule instanceof KeyframeElement) {
+                const record = (this as any)["__keyframes__" + key];
+                if (record) {
+                    rule.options.keyframe = record.styleFor(this);
                 }
             }
         }
