@@ -68,20 +68,24 @@ fields are read once, for all its subclasses. A field holding an object that is 
 plain one (a `Date`, a class's instance) throws there, naming the field, as the types below would call it a rule.
 
 For the types, a field written as an object literal is declared as a `@styleRule`'s is. What another field holds only its
-type tells, so the rewrite names the class's other undecorated fields under a symbol of the class's own, and `StyleRules`
-reads as a class name each of them whose type is an object and no array:
+type tells, so its name too is given to a declaration, by the type of the placeholder left in its place:
 
 ```ts
 // appended in memory:
-interface TabAreaStyle {tab: StyleRuleObject;}
-declare const $stemStyleClass$TabAreaStyle: unique symbol;
-interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassUndecoratedFields<"gap" | "row" | "widthOf">;}
+interface TabAreaStyle {
+    gap: StyleClassField<TabAreaStyle["gap$571"]>;          // number
+    tab: StyleRuleField;
+    row: StyleClassField<TabAreaStyle["row$573"]>;          // StyleRuleField, as flexRow answers an object
+    widthOf: StyleClassField<TabAreaStyle["widthOf$574"]>;  // the function
+}
 ```
+
+`StyleRuleField`, what every rule is declared as, is the object it is written as or the class name it reads as. So a
+subclass may write any rule again, and inside the sheet `{...this.row}` and `this.row.padding` report: a rule gives none of
+what it declares, and an object others take from is marked `@styleData`.
 
 What the types can't follow:
 
-- A rule written as a call is declared with the type the call answers. A subclass that writes it again with another shape
-  is a mismatched override unless that type is `StyleRuleObject`.
 - The types go by fields with an initializer; the decorator by what the constructors assign. A plain object assigned in a
   constructor's body is a rule the types don't know of.
 - A `@styleData` field typed `StyleRuleObject` still reads as a class name through `styleSheet`, as any member of that type

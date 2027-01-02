@@ -23,6 +23,19 @@ class CardStyle extends StyleSheet {
     late = () => ({fontFamily: this.font.family});
     @keyframesRule
     spin = {to: {transform: "rotate(360deg)"}};
+    // Inside the sheet a rule is read for its name alone: an object other rules take from is marked @styleData
+    nested = {
+        ...this.font,
+        [`.${this.row}`]: {animationName: this.spin, width: this.widthOf(this.sizes.length)},
+    };
+    // @ts-expect-error
+    spreadsLiteral = {...this.card};
+    // @ts-expect-error
+    spreadsCall = {...this.row};
+    // @ts-expect-error
+    readsLiteral = {padding: this.card.padding};
+    // @ts-expect-error
+    readsCall = {padding: this.cell.padding};
 }
 
 @registerStyle(CardStyle)
@@ -65,12 +78,19 @@ class Card extends UIElement {
 class WideCardStyle extends CardStyle {
     card = {margin: "auto"};
     row = {display: "grid"};
+    cell = centered();
     wide = padded(4);
 }
 
 // A subclass that doesn't say it: its fields are what they are written as
 class LooseCardStyle extends WideCardStyle {
     shared = {color: "red"};
+}
+
+// One may still write a base's rule as an object
+export class RewrittenCardStyle extends CardStyle {
+    card = {margin: 0};
+    row = {display: "block"};
 }
 
 @registerStyle(LooseCardStyle)

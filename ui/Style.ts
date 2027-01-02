@@ -38,19 +38,21 @@ interface KeyframeObject {
 // occasion you want the element itself.
 export type StyleRuleValue = string;
 
-// What ts-plugin declares on a @styleClass sheet, under a symbol of that class alone: the names of the fields the class
-// writes with no decorator. Which of them are rules is read off their types, as the decorator reads it off their values
-declare const UNDECORATED_FIELDS: unique symbol;
-export interface StyleClassUndecoratedFields<Names extends string> {
-    readonly [UNDECORATED_FIELDS]: Names;
-}
+// What ts-plugin declares a rule's field as, inside its sheet: the object it is written as, which a subclass may write again,
+// or the class name it reads as. Being either, it is no object to spread into a rule or to read a style off
+export type StyleRuleField = StyleRuleObject | StyleRuleValue;
 
-// Those names for a sheet type: every @styleClass's among its class and the classes above it. An `any` member (container)
-// would otherwise answer for every name
-type UndecoratedFieldNames<Sheet> = {
-    [Key in keyof Sheet]-?: Key extends symbol ? 0 extends 1 & Sheet[Key] ? never :
-        Sheet[Key] extends StyleClassUndecoratedFields<infer Names> | undefined ? Names : never : never;
-}[keyof Sheet];
+// What ts-plugin declares an undecorated field of a @styleClass sheet as, from the type it is written with: a rule's field
+// where that is an object, as the decorator reads it off the value, and otherwise what it is
+export type StyleClassField<Written> =
+    Written extends readonly unknown[] | ((...args: any[]) => any) ? Written :
+    Written extends object ? StyleRuleField :
+    Written;
+
+// What a sheet's field reads as off the sheet: a rule's object as its class name, told apart from a plain object (an inline
+// style two rules share) by its symbol key, and anything else as it is. Each side of a union is asked by itself, so a
+// StyleRuleField is the class name alone, and a rule that may be null stays so
+type ReadField<Held> = Held extends unknown ? (typeof PREFERRED_CLASS_NAME_KEY extends keyof Held ? StyleRuleValue : Held) : never;
 
 // The type a style sheet has when you read rules off it: every rule is the class name it generates, not the object
 // literal it was declared with. Members inherited from StyleSheet, and plain (non-object) fields such as a
@@ -60,12 +62,7 @@ export type StyleRules<T> = {
     [Key in keyof T as Key extends `${string}$${number}` | "container" ? never : Key]:
         Key extends keyof StyleSheet ? T[Key] :
         T[Key] extends (...args: any[]) => any ? T[Key] : // a method, which @styleRule is never on
-        // The plugin declares every rule as StyleRuleObject, and its symbol key is what tells a rule apart
-        // from a plain object field such as an inline style two rules share
-        typeof PREFERRED_CLASS_NAME_KEY extends keyof T[Key] ? StyleRuleValue :
-        // A @styleClass's field is a rule where it holds an object, whatever the object's type: an array isn't one
-        Key extends UndecoratedFieldNames<T> ? (T[Key] extends readonly unknown[] ? T[Key] : T[Key] extends object ? StyleRuleValue : T[Key]) :
-        T[Key];
+        ReadField<T[Key]>;
 } & {
     // `container` is on StyleSheet for the elements that read it, and is also the commonest rule name;
     // optional so that an element registering a sheet unrelated to its base's still overrides styleSheet

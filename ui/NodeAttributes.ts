@@ -46,6 +46,23 @@ export const defaultToPixelsAttributes = new Set([
     "gap",
     "column-gap",
     "row-gap",
+    "flex-basis",
+    "inset",
+    "outline-offset",
+    "scroll-margin",
+    "scroll-margin-bottom",
+    "scroll-margin-left",
+    "scroll-margin-right",
+    "scroll-margin-top",
+    "scroll-padding",
+    "scroll-padding-bottom",
+    "scroll-padding-left",
+    "scroll-padding-right",
+    "scroll-padding-top",
+    "text-decoration-thickness",
+    "text-indent",
+    "text-underline-offset",
+    "vertical-align",
 ]);
 
 // A line height up to this is a multiplier, as CSS reads a bare number there (1.4); above it, pixels (20)

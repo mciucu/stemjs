@@ -11,25 +11,27 @@
 //     export class DashboardTitle extends UI.Element {}
 //     // appended: export interface DashboardTitle {get styleSheet(): StyleRules<...>;}
 //
-// @styleRule gives the property the object it is written with, rather than that object's exact literal type.
-// The decorator swaps the literal for the class name it generates, so the literal type is never what anyone
-// reads - and it makes a subclass's own literal a mismatched override.
+// @styleRule gives the property the type of a rule's field, rather than its object's exact literal type. The
+// decorator swaps the literal for the class name it generates, so the literal type is never what anyone reads -
+// and it makes a subclass's own literal a mismatched override.
 //
 //     @styleRule tab = {marginBottom: "-1px"};   on disk
 //     @styleRule t$1 = {marginBottom: "-1px"};   what the compiler parses
-//     // appended: interface TabAreaStyle {tab: StyleRuleObject;}
+//     // appended: interface TabAreaStyle {tab: StyleRuleField;}
 //
 // @styleClass makes a rule of every field of the sheet that holds a plain object. One written as an object literal is
-// declared as a @styleRule's is; of the others only the type tells, so their names are declared for StyleRules to decide:
+// declared as a @styleRule's is; of the others only the type tells, so each is declared by the type it is written with:
 //
 //     @styleClass class TabAreaStyle extends StyleSheet {
-//         gap = 8;
-//         tab = {marginBottom: "-1px"};
-//         row = flexRow(this.gap);
+//         gap = 8;                         // gap$571 to the compiler
+//         tab = {marginBottom: "-1px"};    // t$2
+//         row = flexRow(this.gap);         // row$573
 //     }
-//     // appended: interface TabAreaStyle {tab: StyleRuleObject;}
-//     //           declare const $stemStyleClass$TabAreaStyle: unique symbol;
-//     //           interface TabAreaStyle {[$stemStyleClass$TabAreaStyle]?: StyleClassUndecoratedFields<"gap" | "row">;}
+//     // appended: interface TabAreaStyle {
+//     //              gap: StyleClassField<TabAreaStyle["gap$571"]>;    a number
+//     //              tab: StyleRuleField;
+//     //              row: StyleClassField<TabAreaStyle["row$573"]>;    a StyleRuleField, as flexRow answers an object
+//     //          }
 //
 // @field(SomeStore) gives the property the type its spec loads, plus the raw id that comes with a foreign
 // key. A class and a merged interface can't both declare the same member (TS2300), so an un-annotated
@@ -114,8 +116,6 @@ const STYLE_RULE_NAME = /styleRule|keyframesRule/i;
 const isStyleRuleDecorator = (name) => STYLE_RULE_NAME.test(name);
 // On a sheet: every field holding a plain object is a rule
 const STYLE_CLASS_DECORATOR = "styleClass";
-// The name of the symbol such a sheet's undecorated fields are listed under, before the class's name
-const STYLE_CLASS_SYMBOL_PREFIX = "$stemStyleClass$";
 // Reading a static off this.constructor is what needs the class behind Function
 const THIS_CONSTRUCTOR_STATIC = "this." + CONSTRUCTOR_MEMBER + ".";
 // Where stem itself lives, as this project's files import it. Set `stemRoot` in the tsconfig plugin entry
@@ -184,49 +184,31 @@ function isInstanceField(ts, member) {
         !(ts.getCombinedModifierFlags(member) & (ts.ModifierFlags.Static | ts.ModifierFlags.Ambient));
 }
 
-// The fields declared as the object a rule is written with: those a rule's decorator is on and, in a @styleClass, those
-// written as an object literal with no decorator
-function collectStyleRules(ts, classNode, sourceFile) {
+// The fields of a sheet that are declared anew: those a rule's decorator is on and, in a @styleClass, those with none. isRule
+// says a field is a rule as it is written, by its decorator or as an object literal; of another only its type tells
+function collectSheetFields(ts, classNode, sourceFile) {
     const isStyleClass = hasDecorator(ts, classNode, [STYLE_CLASS_DECORATOR]);
-    const rules = [];
+    const fields = [];
     for (const member of classNode.members) {
-        if (!isInstanceField(ts, member) || member.type) {
+        if (!isInstanceField(ts, member)) {
             continue;
         }
-        const undecoratedObjectLiteral = isStyleClass && getDecorators(ts, member).length === 0 &&
-            member.initializer && ts.isObjectLiteralExpression(member.initializer);
-        if (hasDecorator(ts, member, isStyleRuleDecorator) || undecoratedObjectLiteral) {
-            rules.push({name: member.name.text, nameStart: member.name.getStart(sourceFile)});
+        const isDecoratedRule = hasDecorator(ts, member, isStyleRuleDecorator) && !member.type;
+        const isUndecorated = isStyleClass && getDecorators(ts, member).length === 0 && Boolean(member.initializer);
+        if (isDecoratedRule || isUndecorated) {
+            const isRule = isDecoratedRule || (!member.type && ts.isObjectLiteralExpression(member.initializer));
+            fields.push({name: member.name.text, nameStart: member.name.getStart(sourceFile), isRule});
         }
     }
-    return rules;
+    return fields;
 }
 
-// What is declared of a @styleClass's undecorated fields that `styleRules` (those already declared as rules) leaves out: their
-// names, for StyleRules to read as rules those whose type is an object. They go under a symbol of the class's own, so a
-// subclass's names add to its base's. Answers the symbol's declaration and the interface member that lists the names under
-// it, or null where there is nothing to list
-function undecoratedFieldsDeclaration(ts, classNode, styleRules, styleModule) {
-    if (!hasDecorator(ts, classNode, [STYLE_CLASS_DECORATOR])) {
-        return null;
-    }
-    const declaredAsRules = new Set(styleRules.map(rule => rule.name));
-    const fieldNames = classNode.members
-        .filter(member => isInstanceField(ts, member) && member.initializer && getDecorators(ts, member).length === 0)
-        .map(member => member.name.text)
-        .filter(name => !declaredAsRules.has(name));
-    if (fieldNames.length === 0) {
-        return null;
-    }
-    const symbolName = STYLE_CLASS_SYMBOL_PREFIX + classNode.name.text;
-    const namesType = fieldNames.map(name => JSON.stringify(name)).join(" | ");
-    return {
-        // A function's body takes no `declare`: there the symbol is a constant of the checked text, which nothing ever runs
-        symbolDeclaration: classNode.parent.kind === ts.SyntaxKind.SourceFile
-            ? `declare const ${symbolName}: unique symbol;`
-            : `const ${symbolName}: unique symbol = Symbol();`,
-        interfaceMember: `[${symbolName}]?: import("${styleModule}").StyleClassUndecoratedFields<${namesType}>;`,
-    };
+// What a sheet's field is declared as, under its own name. The placeholder keeps the type a field is written with, which says
+// whether it is a rule where the way it is written doesn't
+function sheetFieldType(field, placeholder, classNode, styleModule) {
+    return field.isRule
+        ? `import("${styleModule}").StyleRuleField`
+        : `import("${styleModule}").StyleClassField<${classNode.name.text}${getTypeArgumentText(classNode)}["${placeholder}"]>`;
 }
 
 // Every `Theme.register(SomeClass, SomeStyle)` in the file, by the class it names; read once a file
@@ -418,10 +400,12 @@ function fileTag(fileName) {
 // A name too short for even the bare `$<counter>` (`xs`, from the tenth member on) gets a longer stand-in, recorded
 // as a shift like a JSX assertion. StyleRules skips a stand-in by matching `${string}$${number}`, so everything after
 // the $ stays decimal. Nothing marks where the tag ends and the counter starts (`$113` is 11 then 3, or 1 then 13), so
-// `taken`, the file's stand-ins so far, decides whether one is free.
-function makePlaceholder(name, index, hash, taken) {
+// `taken`, the file's stand-ins so far, decides whether one is free. `keepsType` says the member left under the stand-in
+// keeps a type of its own: it takes the longer one, its whole name in it, as two members of different types sharing one
+// across a base's file and a subclass's would be a mismatched override.
+function makePlaceholder(name, index, hash, taken, keepsType = false) {
     const longer = name + "$" + String(hash).padStart(2, "0") + index;
-    const candidates = [2, 1, 0].map(tagLength => "$" + String(hash).padStart(2, "0").slice(2 - tagLength) + index)
+    const candidates = (keepsType ? [] : [2, 1, 0]).map(tagLength => "$" + String(hash).padStart(2, "0").slice(2 - tagLength) + index)
         .filter(suffix => name.length >= suffix.length)
         .map(suffix => name.slice(0, name.length - suffix.length) + suffix);
     let placeholder = candidates.find(candidate => !taken.has(candidate)) ?? longer;
@@ -555,7 +539,7 @@ function inlineJsxOptionsDeclaration(ts, classNode, sourceFile, uiModule, option
 // too - appending it at the end of the file would declare something else entirely. The interface is written
 // on one line right after the class, which is a statement position in every body a class can be declared in.
 //
-// It carries the class's @styleRule members as well, on the same terms as a top-level class's: each one is
+// It carries the sheet's fields that are declared anew as well, on the same terms as a top-level class's: each one is
 // renamed to a placeholder and declared here under its real name. The only difference is where the
 // declaration lands, and so how its offset is known - an appended one is measured from the appended region,
 // an inserted one only from where the edit loop writes it, which is what `fields` below is for.
@@ -576,27 +560,23 @@ function collectNestedClassInterfaces(ts, sourceFile, styleModule, uiModule, opt
                 members += `get ${STYLE_MEMBER}(): import("${styleModule}").StyleRules<InstanceType<typeof ${styleName}>>;`;
             }
             const typeParams = getTypeParameterText(node, sourceFile);
-            const styleRules = collectStyleRules(ts, node, sourceFile).filter(
-                rule => !interfaceDeclaresMember(ts, sourceFile, className, rule.name));
-            const undecorated = undecoratedFieldsDeclaration(ts, node, styleRules, styleModule);
-            const header = `${undecorated ? " " + undecorated.symbolDeclaration : ""} interface ${className}${typeParams} {`;
-            if (undecorated) {
-                members += undecorated.interfaceMember;
-            }
-            // Where each relocated rule's name sits in the text below, for the edit loop to turn into an offset
+            const sheetFields = collectSheetFields(ts, node, sourceFile).filter(
+                each => !interfaceDeclaresMember(ts, sourceFile, className, each.name));
+            const header = ` interface ${className}${typeParams} {`;
+            // Where each relocated field's name sits in the text below, for the edit loop to turn into an offset
             const fields = [];
-            for (const rule of styleRules) {
-                const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag, taken);
+            for (const sheetField of sheetFields) {
+                const placeholder = makePlaceholder(sheetField.name, impliedFields.length + 1, tag, taken, !sheetField.isRule);
                 const field = {
-                    name: rule.name,
+                    name: sheetField.name,
                     placeholder,
-                    sourceStart: rule.nameStart,
+                    sourceStart: sheetField.nameStart,
                     appendedStart: 0, // filled in once the edit loop knows where the interface was written
                     inline: true,
                 };
                 impliedFields.push(field);
                 fields.push({field, offsetInText: header.length + members.length});
-                members += `${rule.name}: import("${styleModule}").StyleRuleObject;`;
+                members += `${sheetField.name}: ${sheetFieldType(sheetField, placeholder, node, styleModule)};`;
             }
             if (members) {
                 insertions.push({offset: node.end, text: header + members + "}", fields});
@@ -744,29 +724,29 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
             appended += `${prefix}interface ${className}${typeParams} {get ${STYLE_MEMBER}(): ${styleType};}\n`;
         }
 
-        // The decorator swaps the object literal for the class name it generates, so the literal type it was
+        // A rule's decorator swaps the object literal for the class name it generates, so the literal type it was
         // written with is never what anyone reads - and it makes a subclass's own literal a mismatched override
-        const styleRules = collectStyleRules(ts, statement, sourceFile).filter(
-            rule => !interfaceDeclaresMember(ts, sourceFile, className, rule.name));
-        let ruleDeclarations = "";
-        for (const rule of styleRules) {
-            // For a checker that maps positions back (a content mapper): the renamed field typed `any`, since the literal it
+        const sheetFields = collectSheetFields(ts, statement, sourceFile).filter(
+            each => !interfaceDeclaresMember(ts, sourceFile, className, each.name));
+        let fieldDeclarations = "";
+        for (const sheetField of sheetFields) {
+            // For a checker that maps positions back (a content mapper): a rule's renamed field typed `any`, since the literal it
             // holds is never what the rule reads as, so a subclass redefining the rule with another shape isn't a mismatch
-            if (options.annotatePlaceholders) {
-                placeholderAnnotations.push({offset: rule.nameStart + rule.name.length, text: ": any"});
+            if (options.annotatePlaceholders && sheetField.isRule) {
+                placeholderAnnotations.push({offset: sheetField.nameStart + sheetField.name.length, text: ": any"});
             }
-            const placeholder = makePlaceholder(rule.name, impliedFields.length + 1, tag, taken);
-            ruleDeclarations += "    ";
+            const placeholder = makePlaceholder(sheetField.name, impliedFields.length + 1, tag, taken, !sheetField.isRule);
+            fieldDeclarations += "    ";
             impliedFields.push({
-                name: rule.name,
+                name: sheetField.name,
                 placeholder,
-                sourceStart: rule.nameStart,
+                sourceStart: sheetField.nameStart,
                 appendedStart: 0, // filled in once the interface it lands in has a known offset
-                pendingOffset: ruleDeclarations.length,
+                pendingOffset: fieldDeclarations.length,
             });
-            ruleDeclarations += `${rule.name}: import("${styleModule}").StyleRuleObject;\n`;
+            fieldDeclarations += `${sheetField.name}: ${sheetFieldType(sheetField, placeholder, statement, styleModule)};\n`;
         }
-        if (ruleDeclarations !== "") {
+        if (fieldDeclarations !== "") {
             const header = `${prefix}interface ${className}${typeParams} {\n`;
             for (const fieldInfo of impliedFields) {
                 if (fieldInfo.pendingOffset != null) {
@@ -774,11 +754,7 @@ function augmentedFrom(ts, sourceFile, fileName, text, options, hasComponentTag)
                     delete fieldInfo.pendingOffset;
                 }
             }
-            appended += header + ruleDeclarations + "}\n";
-        }
-        const undecorated = undecoratedFieldsDeclaration(ts, statement, styleRules, styleModule);
-        if (undecorated) {
-            appended += `${undecorated.symbolDeclaration}\n${prefix}interface ${className}${typeParams} {${undecorated.interfaceMember}}\n`;
+            appended += header + fieldDeclarations + "}\n";
         }
 
         const fields = collectFields(ts, statement, sourceFile);

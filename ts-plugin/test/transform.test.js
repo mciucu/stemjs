@@ -91,32 +91,36 @@ module.exports = (stemTs, check) => {
     check("a class that declares styleSheet is left alone",
         styles.appended.includes("AnnotatedTitle"), false);
 
-    const STYLE_OBJECT = 'import("@stemjs/ui/Style").StyleRuleObject';
-    check("@styleRule declares the rule as the object it is written with",
-        styles.appended.includes(`title: ${STYLE_OBJECT};`), true);
+    const STYLE_RULE = 'import("@stemjs/ui/Style").StyleRuleField';
+    check("@styleRule declares the rule as a rule's field",
+        styles.appended.includes(`title: ${STYLE_RULE};`), true);
     check("@styleRuleInherit is a rule too",
-        styles.appended.includes(`heading: ${STYLE_OBJECT};`), true);
+        styles.appended.includes(`heading: ${STYLE_RULE};`), true);
     check("an annotated rule is left alone",
         styles.appended.includes("annotated:"), false);
     check("a plain field is not a rule",
         styles.appended.includes("plainField"), false);
     check("every rule name is renamed in the source half",
         ["title", "heading", "xs", "s"].every(name => styles.result.fields.some(field => field.name === name)), true);
-    check("a short rule is declared like any other", styles.appended.includes(`xs: ${STYLE_OBJECT};`) && styles.appended.includes(`    s: ${STYLE_OBJECT};`), true);
+    check("a short rule is declared like any other", styles.appended.includes(`xs: ${STYLE_RULE};`) && styles.appended.includes(`    s: ${STYLE_RULE};`), true);
 
     const styleClass = augment(stemTs, "styleClass.tsx");
-    const undecoratedFields = names => `import("@stemjs/ui/Style").StyleClassUndecoratedFields<${names.map(name => JSON.stringify(name)).join(" | ")}>`;
-    check("a @styleClass's field written as an object is declared as a rule",
-        styleClass.appended.includes(`interface CardStyle {\n    card: ${STYLE_OBJECT};`), true);
-    check("its other undecorated fields are named under the class's own symbol, for their types to say which are rules",
-        styleClass.appended.includes("declare const $stemStyleClass$CardStyle: unique symbol;\n" +
-            `interface CardStyle {[$stemStyleClass$CardStyle]?: ${undecoratedFields(["gap", "unit", "row", "cell", "widthOf", "sizes"])};}`), true);
-    check("a @styleData field is neither", /\bfont\b/.test(styleClass.appended), false);
-    check("a subclass that says it names its own", styleClass.appended.includes(
-        `interface WideCardStyle {[$stemStyleClass$WideCardStyle]?: ${undecoratedFields(["wide"])};}`), true);
+    // How a field of a sheet is declared by the type it is written with, which its placeholder keeps
+    const typedField = (sheet, name) => {
+        const {placeholder} = styleClass.result.fields.find(field => field.name === name && styleClass.result.text.includes(`${sheet}["${field.placeholder}"]`));
+        return `${name}: import("@stemjs/ui/Style").StyleClassField<${sheet}["${placeholder}"]>;`;
+    };
+    check("a @styleClass's undecorated fields are declared anew: one written as an object as a rule, another by its type",
+        styleClass.appended.includes(`interface CardStyle {\n    ${typedField("CardStyle", "gap")}\n    ${typedField("CardStyle", "unit")}\n    card: ${STYLE_RULE};\n` +
+            `    ${typedField("CardStyle", "row")}\n    ${typedField("CardStyle", "cell")}\n    ${typedField("CardStyle", "widthOf")}\n    ${typedField("CardStyle", "sizes")}\n`), true);
+    check("the placeholder of one declared by its type has its whole name, so a base's and a subclass's don't meet",
+        /CardStyle\["gap\$\d+"\]/.test(styleClass.appended), true);
+    check("a @styleData field is not", /\bfont\b/.test(styleClass.appended), false);
+    check("a subclass that says it declares its own", styleClass.appended.includes(
+        `interface WideCardStyle {\n    card: ${STYLE_RULE};\n    row: ${STYLE_RULE};\n    ${typedField("WideCardStyle", "cell")}\n    ${typedField("WideCardStyle", "wide")}\n}`), true);
     check("a subclass that doesn't is left alone", styleClass.appended.includes("LooseCardStyle {"), false);
-    check("a @styleClass inside a function gets its symbol and its names next to it", styleClass.result.text.includes(
-        `} const $stemStyleClass$BadgeStyle: unique symbol = Symbol(); interface BadgeStyle {[$stemStyleClass$BadgeStyle]?: ${undecoratedFields(["size", "dot"])};badge: ${STYLE_OBJECT};}`), true);
+    check("a @styleClass inside a function gets its fields next to it", styleClass.result.text.includes(
+        `} interface BadgeStyle {${typedField("BadgeStyle", "size")}badge: ${STYLE_RULE};${typedField("BadgeStyle", "dot")}}`), true);
 
     const nested = augment(stemTs, "nested.tsx");
     const nestedStyle = 'get styleSheet(): import("@stemjs/ui/Style").StyleRules<InstanceType<typeof PopupStyle>>;';
@@ -128,7 +132,7 @@ module.exports = (stemTs, check) => {
 
     const nestedRule = nested.result.text.match(/\} interface LevelStyle \{[^}]*\}/);
     check("a sheet built by a function gets its rules in that interface too",
-        nestedRule && nestedRule[0].includes('level: import("@stemjs/ui/Style").StyleRuleObject;'), true);
+        nestedRule && nestedRule[0].includes(`level: ${STYLE_RULE};`), true);
     const levelField = nested.result.fields.find(field => field.name === "level");
     check("its rule is relocated like any other", Boolean(levelField && levelField.placeholder), true);
     check("and the declaration it was relocated to is where the field says it is",
